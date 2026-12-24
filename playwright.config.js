@@ -11,6 +11,8 @@ export default defineConfig({
   reporter: 'list',
   use: {
     browserName: 'chromium',
+    // Set PLAYWRIGHT_CHANNEL=chrome to use an installed browser instead of a download.
+    channel: process.env.PLAYWRIGHT_CHANNEL,
     headless: true,
     trace: 'retain-on-failure',
     launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] },

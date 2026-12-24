@@ -205,7 +205,7 @@ test('silk fires from the cast spinneret and keeps forward momentum instead of p
   assert.ok(player.air.vx > 1, 'forward speed survives the catch');
 });
 
-test('airborne spiders cannot bite/dash/be hit; AI immediately holds and leaves return grace', () => {
+test('while one spider is airborne nobody can attack, the other may still move, and AI immediately holds and leaves return grace', () => {
   const world = createWorld(),
     ai = createAI();
   world.fighters[0].x = 0;
@@ -223,7 +223,7 @@ test('airborne spiders cannot bite/dash/be hit; AI immediately holds and leaves 
       { bite: true, direction: -1 },
     ]);
   }
-  assert.equal(world.fighters[1].x, opponentX);
+  assert.ok(world.fighters[1].x < opponentX - 1, 'held movement still walks the twig');
   assert.deepEqual(
     world.fighters.map((f) => [f.hp, f.attackId]),
     [

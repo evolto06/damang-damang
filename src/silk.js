@@ -22,10 +22,10 @@ export function createSilkLine(parent) {
   const outlineGeometry = new LineGeometry();
   outlineGeometry.setPositions([0, 0, 0, 0, 0, 0]);
   const outlineMaterial = new LineMaterial({
-    color: '#364b43',
-    linewidth: 3,
+    color: '#9fdfe6',
+    linewidth: 6,
     transparent: true,
-    opacity: 0.7,
+    opacity: 0.28,
     depthWrite: false,
   });
   const outline = new Line2(outlineGeometry, outlineMaterial);
@@ -34,15 +34,29 @@ export function createSilkLine(parent) {
   outline.renderOrder = 1;
   line.renderOrder = 2;
   parent.add(outline);
+  // A bright core over the soft halo keeps the thread readable at any distance.
+  const coreMaterial = new LineMaterial({
+    color: '#fffdf2',
+    linewidth: 2,
+    transparent: true,
+    opacity: 0.95,
+    depthWrite: false,
+  });
+  const core = new Line2(outlineGeometry, coreMaterial);
+  core.frustumCulled = false;
+  core.visible = false;
+  core.renderOrder = 3;
+  parent.add(core);
   const origin = new THREE.Vector3();
   return {
     line,
     setResolution(width, height) {
       outlineMaterial.resolution.set(width, height);
+      coreMaterial.resolution.set(width, height);
     },
     update(rig, fighter) {
       const endpoints = silkEndpoints(fighter);
-      line.visible = outline.visible = endpoints.visible;
+      line.visible = outline.visible = core.visible = endpoints.visible;
       if (!line.visible) return;
       rig.root.updateWorldMatrix(true, true);
       rig.spinneret.getWorldPosition(origin);

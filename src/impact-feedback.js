@@ -1,6 +1,7 @@
 // Compare health rather than transient events: a render frame may contain six ticks.
+const SHAKE_TIME = 0.24;
 export function createImpactFeedback() {
-  return { hp: null, items: [], age: 1, nextId: 0 };
+  return { hp: null, items: [], age: 1, force: 0, nextId: 0 };
 }
 export function updateImpactFeedback(
   state,
@@ -26,12 +27,15 @@ export function updateImpactFeedback(
           age: 0,
         });
         state.age = 0;
+        // Heavier hits kick harder; pavement and burn damage stay subtle.
+        state.force = Math.min(0.11, damage * 0.0036);
       }
     });
     state.items = state.items.filter((item) => item.age < 0.8);
   }
   state.hp = fighters.map((fighter) => fighter.hp);
-  const strength = reducedMotion || state.age >= 0.18 ? 0 : 0.045 * (1 - state.age / 0.18);
+  const strength =
+    reducedMotion || state.age >= SHAKE_TIME ? 0 : state.force * (1 - state.age / SHAKE_TIME) ** 2;
   return {
     items: state.items,
     shake: {

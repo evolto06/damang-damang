@@ -30,7 +30,18 @@ export function createWebEffects(parent) {
   const material = new THREE.LineBasicMaterial({
     color: '#efffff',
     depthWrite: false,
+    fog: false,
+    toneMapped: false,
   });
+  const halo = new THREE.MeshBasicMaterial({
+    color: '#6fd6dc',
+    transparent: true,
+    opacity: 0.35,
+    depthWrite: false,
+    fog: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const haloGeometry = new THREE.CircleGeometry(1, 20);
   const bolts = [],
     wraps = [0, 1].map(() => {
       const mesh = net(material);
@@ -43,9 +54,11 @@ export function createWebEffects(parent) {
       while (bolts.length < world.projectiles.length) {
         const group = new THREE.Group(),
           mesh = net(material);
-        mesh.scale.setScalar(WEB.radius * 1.4);
+        mesh.scale.setScalar(WEB.radius * 2.6);
         mesh.rotation.y = Math.PI / 2;
-        group.add(mesh);
+        const glow = new THREE.Mesh(haloGeometry, halo);
+        glow.scale.set(WEB.radius * 5, WEB.radius * 3.4, 1);
+        group.add(mesh, glow);
         const tailGeometry = new THREE.BufferGeometry();
         tailGeometry.setAttribute(
           'position',
@@ -76,7 +89,7 @@ export function createWebEffects(parent) {
         if (!mesh.visible) return;
         mesh.position.fromArray(headCenter(fighter));
         mesh.rotation.y = Math.PI / 2;
-        mesh.scale.set(0.22, 0.18, 0.22);
+        mesh.scale.set(0.34, 0.27, 0.34);
       });
     },
   };

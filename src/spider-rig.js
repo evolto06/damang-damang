@@ -6,10 +6,10 @@ import { WEB, webPose } from './web-attack.js';
 import { AIR } from './aerial.js';
 import { RULES } from './movement.js';
 import { hangingPose } from './hanging-pose.js';
-
 import { idlePose } from './idle-pose.js';
 
-export const PLAYER_TINTS = Object.freeze(['#efc26f', '#a7d9d5']);
+export const PLAYER_TINTS = Object.freeze(['#ffb340', '#4fd8d2']);
+const RIM_COLORS = Object.freeze(['#ffe2a0', '#b8fbff']);
 
 export const ATTACHMENT = Object.freeze({
   scale: BITE.scale,
@@ -63,15 +63,42 @@ function segmentAxis(geometry) {
   }
   return { center, axis, length: max - min };
 }
+// The supplied cuticle colors are all near-black browns, which any tint only
+// darkens. Map their lightness to a wide neutral ramp so the player tint reads,
+// then band the abdomen and alternate leg joints for a clear silhouette.
+const LIGHTEST = 0.27;
+function cuticleShade(mesh, z) {
+  const { r, g, b } = mesh.material.color;
+  const lightness = Math.min(1, (r * 0.3 + g * 0.59 + b * 0.11) / LIGHTEST);
+  const base = 0.05 + 0.6 * lightness ** 1.5;
+  if (/^Opisthosoma/.test(mesh.name)) return base * (Math.sin(z * 5.2) > 0.25 ? 0.22 : 1.15);
+  const joint = mesh.name.match(/^Leg_[LR][1-4]_(\d)/);
+  return joint ? base * (Number(joint[1]) % 2 ? 0.5 : 1.35) : base;
+}
+// Edge light keeps dark legs readable against the street at small sizes.
+function addRimLight(material, color) {
+  const rim = { value: new THREE.Color(color) };
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.rimColor = rim;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 rimColor;')
+      .replace(
+        '#include <opaque_fragment>',
+        `float rim = pow(1.0 - clamp(abs(normal.z), 0.0, 1.0), 2.2);
+        outgoingLight += rimColor * rim * 0.55;
+        #include <opaque_fragment>`,
+      );
+  };
+}
 function coloredGeometry(mesh) {
   const geometry = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
   geometry.applyMatrix4(mesh.matrixWorld);
   const colors = new Float32Array(geometry.attributes.position.count * 3);
-  const c = mesh.material.color;
-  for (let i = 0; i < colors.length; i += 3) {
-    colors[i] = c.r;
-    colors[i + 1] = c.g;
-    colors[i + 2] = c.b;
+  const positions = geometry.attributes.position;
+  for (let i = 0; i < positions.count; i += 3) {
+    // Shade whole triangles so bands keep crisp low-poly edges.
+    const z = (positions.getZ(i) + positions.getZ(i + 1) + positions.getZ(i + 2)) / 3;
+    colors.fill(cuticleShade(mesh, z), i * 3, i * 3 + 9);
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.deleteAttribute('uv');
@@ -99,10 +126,12 @@ export function createSpiderRig(source, index) {
   abdomen.add(spinneret);
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.78,
+    roughness: 0.5,
     flatShading: true,
     color: PLAYER_TINTS[index],
+    fog: false,
   });
+  addRimLight(material, RIM_COLORS[index]);
   const bodyParts = [],
     abdomenParts = [],
     mouthParts = [],

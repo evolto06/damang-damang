@@ -31,3 +31,26 @@ export function coachingHint(coaching, keys) {
     }[coaching?.step] ?? null
   );
 }
+// Pure copy for the result dialog; the DOM side lives in dialog.js.
+export function resultCopy({ winner, endReason, mode, series }) {
+  const title =
+    winner === 'draw'
+      ? 'A draw. Replay this round.'
+      : mode === 'pvp'
+        ? `Panalo si ${winner === 'player' ? 'P1' : 'P2'}.`
+        : winner === 'player'
+          ? 'Panalo! You win.'
+          : 'Kalaban wins.';
+  const next = series.complete
+    ? 'First to two wins. Start a new match when you’re ready.'
+    : winner === 'draw'
+      ? 'Draws award no points. Replay to continue.'
+      : 'First to two wins. Continue to the next round.';
+  return {
+    announcement: title,
+    title: series.complete ? `${title.replace(/\.$/, '')} Match won.` : title,
+    copy: `Score ${series.wins[0]} – ${series.wins[1]}. ${next}${endReason === 'timeout' ? ' Time is up: higher health wins.' : ''}`,
+    action: series.complete ? 'New match →' : 'Next round →',
+    actionLabel: series.complete ? 'Start new match' : 'Start next round',
+  };
+}

@@ -1,30 +1,35 @@
 import { createMover, moveFighter, resolveContact, RULES } from './movement.js';
-import { bitePose, biteContact, mixPose, BITE_CENTER_REACH } from './bite-profile.js';
+import { bitePose, biteContact, mixPose, BITE_CENTER_REACH, BITE_TICKS } from './bite-profile.js';
 import { WEB, webPose, launchWeb, advanceWebs } from './web-attack.js';
 import { AIR, createAir, isAttached, releaseStick, advanceAerial } from './aerial.js';
 import { getStage, sameStick, stickHeight } from './stage.js';
-
 import { createIdle, advanceIdle } from './idle-pose.js';
+import { createBuffer, holdInput, resolveInput, clearBuffer } from './input-buffer.js';
+
+// The attacker steps in during the last windup ticks, then the fangs snap shut.
+const BITE_STEP = Object.freeze({ distance: 0.25, ticks: 5 });
 
 export const COMBAT = Object.freeze({
   tickRate: 60,
-  windup: 18,
-  active: 6,
-  recovery: 21,
-  lungewindup: 8,
+  windup: BITE_TICKS.windup,
+  active: BITE_TICKS.active,
+  recovery: BITE_TICKS.recovery,
+  lungewindup: 10,
   lungeactive: 9,
-  lungerecovery: 24,
+  lungerecovery: 20,
   lungeDamage: 30,
   groundDamage: 10,
   groundInterval: 60,
   groundBurn: 5,
   hitstun: 11,
   hitstop: 6,
+  lungeHitstop: 9,
   maxHealth: 100,
   damage: 20,
-  reach: BITE_CENTER_REACH - RULES.separation,
+  biteStep: BITE_STEP.distance,
+  reach: BITE_CENTER_REACH - RULES.separation + BITE_STEP.distance,
   knockback: 0.25,
-  knockOffSpeed: 2.5,
+  knockOffSpeed: 4.5,
   roundTicks: 60 * 60,
 });
 export const clearGap = (world) =>
@@ -46,6 +51,7 @@ function createFighter(id, x, forward, stage) {
     attackId: 0,
     attackHit: false,
     hitTick: -1000,
+    buffer: createBuffer(),
   };
 }
 export function createWorld(stageId = 'single') {
@@ -138,10 +144,10 @@ function transition(fighter) {
   );
 }
 
-// Tick 1..18 is windup, 19..24 active, 25..45 recovery; tick 46 is
-// available again. A hit's tick is the first of its 11 stunned ticks.
-// Both actions are sampled before movement. Bite takes precedence over dash.
-export function stepWorld(world, actions = [{}, {}]) {
+// Phases last exactly their COMBAT/WEB tick counts, and the following tick is
+// available again. A hit's tick is the first of its stunned ticks. Both actions
+// are sampled before movement. Bite takes precedence over dash.
+export function stepWorld(world, inputs = [{}, {}]) {
   if (world.status !== 'playing') return world;
   world.tick++;
   world.remainingTicks = Math.max(0, world.remainingTicks - 1);
@@ -153,6 +159,7 @@ export function stepWorld(world, actions = [{}, {}]) {
     y: fighter.air.y,
   }));
   if (world.hitstop > 0) {
+    world.fighters.forEach((fighter, index) => holdInput(fighter, inputs[index]));
     world.projectiles.forEach((shot) => {
       shot.previous = [...shot.position];
     });
@@ -175,10 +182,17 @@ export function stepWorld(world, actions = [{}, {}]) {
       world.impact = null;
     }
     if (!world.remainingTicks) endRound(world, 'timeout');
-    advanceIdle(world, actions, true);
+    advanceIdle(world, inputs, true);
     return world;
   }
   faceOpponent(world);
+  for (const fighter of world.fighters) {
+    fighter.webCooldown = Math.max(0, fighter.webCooldown - 1);
+    transition(fighter);
+  }
+  const actions = world.fighters.map((fighter, index) =>
+    resolveInput(fighter, world.fighters[1 - index], inputs[index]),
+  );
   const previous = world.fighters.map((fighter) => ({
     ...fighter,
     air: { ...fighter.air },
@@ -187,7 +201,7 @@ export function stepWorld(world, actions = [{}, {}]) {
   }));
   const dropping = world.fighters.map(
     (fighter, index) =>
-      actions[index]?.drop &&
+      actions[index].drop &&
       isAttached(fighter) &&
       fighter.phase === 'idle' &&
       fighter.dashRemaining <= 1e-9,
@@ -197,9 +211,7 @@ export function stepWorld(world, actions = [{}, {}]) {
   });
   for (let index = 0; index < 2; index++) {
     const fighter = world.fighters[index];
-    const action = actions[index] || {};
-    fighter.webCooldown = Math.max(0, fighter.webCooldown - 1);
-    transition(fighter);
+    const action = actions[index];
     if (
       advanceAerial(
         fighter,
@@ -255,6 +267,8 @@ export function stepWorld(world, actions = [{}, {}]) {
       1 / COMBAT.tickRate,
       fighter.phase === 'idle' || lunging,
     );
+    if (fighter.phase === 'windup' && fighter.phaseTicks >= COMBAT.windup - BITE_STEP.ticks)
+      fighter.x += (fighter.forward * BITE_STEP.distance) / BITE_STEP.ticks;
   }
   if (world.fighters.every(isAttached))
     resolveContact(
@@ -282,6 +296,7 @@ export function stepWorld(world, actions = [{}, {}]) {
     if (target.hp <= 0 || target.phase === 'ko') continue;
     target.velocity = 0;
     target.dashRemaining = 0;
+    clearBuffer(target);
     enter(target, 'webstun');
     target.pose = fighterPose(target);
   }
@@ -319,7 +334,9 @@ export function stepWorld(world, actions = [{}, {}]) {
       fighter.x = previous[index].x + (fighter.x - previous[index].x) * t;
       fighter.pose = mixPose(previous[index].pose, fighter.pose, t);
     });
-    world.hitstop = COMBAT.hitstop;
+    world.hitstop = hits.some((hit) => hit.damage === COMBAT.lungeDamage)
+      ? COMBAT.lungeHitstop
+      : COMBAT.hitstop;
     world.impact = hits;
   }
   for (const hit of hits) {
@@ -331,6 +348,7 @@ export function stepWorld(world, actions = [{}, {}]) {
     target.velocity = 0;
     target.dashRemaining = 0;
     target.hitTick = world.tick;
+    clearBuffer(target);
     enter(target, target.hp ? 'hitstun' : 'ko');
   }
   const groundHits = [];
@@ -357,6 +375,6 @@ export function stepWorld(world, actions = [{}, {}]) {
   else if (!world.remainingTicks) endRound(world, 'timeout');
   for (const fighter of world.fighters)
     if (!['idle', 'ko'].includes(fighter.phase)) fighter.phaseTicks++;
-  advanceIdle(world, actions, world.hitstop > 0);
+  advanceIdle(world, inputs, world.hitstop > 0);
   return world;
 }

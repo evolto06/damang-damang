@@ -8,12 +8,12 @@ export const RULES = Object.freeze({
   opponentX: BASE_START * MAP_SCALE,
   startX: -BASE_START * MAP_SCALE,
   separation: BITE.separation,
-  speed: 2.5,
-  acceleration: 18,
-  braking: 25,
-  dashSpeed: 8,
+  speed: 3.4,
+  acceleration: 45,
+  braking: 60,
+  dashSpeed: 9.5,
   dashDuration: 0.14,
-  dashCooldown: 0.9,
+  dashCooldown: 0.75,
 });
 
 const approach = (value, target, amount) =>

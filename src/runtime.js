@@ -1,5 +1,6 @@
 import { advanceCoaching } from './match-flow.js';
 import { createWorld, stepWorld, COMBAT } from './combat.js';
+import { clearBuffer } from './input-buffer.js';
 
 export const CLOCK = Object.freeze({ step: 1 / COMBAT.tickRate, maxDelta: 0.1, maxSteps: 6 });
 export const createClock = () => ({ previous: null, accumulator: 0, simulationTime: 0 });
@@ -63,6 +64,7 @@ export function clearActions(runtime) {
     controls.direction = 0;
     controls.inputs.length = 0;
   }
+  runtime.world.fighters.forEach(clearBuffer);
 }
 export function setReady(runtime, ready) {
   runtime.ready = ready;
@@ -79,8 +81,8 @@ function queue(runtime, fighter, kind, value, timestamp) {
   controls.inputs.sort((a, b) => a.at - b.at);
   return true;
 }
-// Events are consumed once at their first eligible tick, including when a busy
-// fighter rejects them. They never become a buffered attack after recovery.
+// Events are consumed once at their first eligible tick. A press that arrives
+// slightly early waits in the simulation's short input buffer.
 export const queueAction = (runtime, fighter, kind, timestamp) =>
   ['bite', 'dash', 'drop', 'web', 'shoot'].includes(kind) &&
   queue(runtime, fighter, kind, true, timestamp);

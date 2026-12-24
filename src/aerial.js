@@ -12,30 +12,33 @@ import {
 
 const STICK_LIFT = 1.3;
 export const AIR = Object.freeze({
-  gravity: 8,
-  terminalSpeed: 6.5,
+  gravity: 16,
+  terminalSpeed: 9.5,
   groundY: -3.4396 - STICK_LIFT,
   stickY: 1.4 + STICK_LIFT,
   stickRadius: 0.075,
   leftRadius: 0.066,
   stickLeft: -6.7 * MAP_SCALE,
   stickRight: 7.7 * MAP_SCALE,
-  deployTicks: 6,
+  deployTicks: 4,
   swingTicks: 120,
-  swingMinTicks: 30,
-  reattachTicks: 18,
-  reelSpeed: 2.6,
-  reelSteer: 5,
-  reelEngageVy: 1.0,
-  reelRampTicks: 10,
+  swingMinTicks: 12,
+  reattachTicks: 8,
+  strandedTicks: 90,
+  reelSpeed: 5.2,
+  reelSteer: 11,
+  reelEngageVy: 1.4,
+  reelRampTicks: 6,
   corridor: 4.2 * MAP_SCALE,
   clearance: 0.4,
   tailSpacing: 0.4,
-  pump: 7,
-  fallSteer: 5,
-  swingDrag: 0.06,
-  maxSwingSpeed: 6.5,
-  swingGravity: 16,
+  pump: 14,
+  fallSteer: 8,
+  swingDrag: 0.05,
+  maxSwingSpeed: 8,
+  swingGravity: 28,
+  // Share of the fall that a steered catch turns into swing instead of losing.
+  catchRedirect: 0.5,
   outlet: [-0.119999997, 0.716559473, -3.220000029],
 });
 const DT = 1 / 60;
@@ -84,6 +87,8 @@ export const createAir = (y = 0) => ({
   startX: 0,
   startY: 0,
   blocked: false,
+  strandedTicks: 0,
+  strandedX: 0,
   clearDirection: 0,
   reelRamp: 1,
   exitVx: 0,
@@ -251,6 +256,19 @@ function advancePendulum(fighter, other, index, offset, direction) {
   air.vx = speed * Math.cos(angle);
   air.vy = speed * Math.sin(angle);
 }
+// A taut line cancels all speed along the rope, so a straight fall would stop
+// dead. Steering through the catch bends part of that lost fall into the arc.
+// The result never exceeds the speed the spider arrived with.
+function catchSwing(fighter, offset, direction) {
+  const air = fighter.air;
+  const angle = Math.atan2(fighter.x + offset[0] - air.anchorX, air.anchorY - (air.y + offset[1]));
+  const speed = Math.hypot(air.vx, air.vy);
+  const tangent = air.vx * Math.cos(angle) + air.vy * Math.sin(angle);
+  const lost = Math.sqrt(Math.max(0, speed * speed - tangent * tangent));
+  const swing = clamp(tangent + direction * lost * AIR.catchRedirect, -speed, speed);
+  air.vx = swing * Math.cos(angle);
+  air.vy = swing * Math.sin(angle);
+}
 export function advanceAerial(fighter, other, index, action) {
   const air = fighter.air;
   if (isAttached(fighter)) return false;
@@ -268,6 +286,7 @@ export function advanceAerial(fighter, other, index, action) {
     air.mode = 'deploying';
     air.ticks = 0;
     air.retrievalTicks = 0;
+    air.strandedTicks = 0;
     // Silk is fired from the spinneret at the moment of the cast, so the anchor
     // sits above the current position rather than the earlier drop point. A
     // moving spider otherwise attaches to a rope angled behind it, which turns
@@ -315,12 +334,13 @@ export function advanceAerial(fighter, other, index, action) {
     return true;
   }
   // The completed cast attaches before physics so the swing continues on this
-  // tick with its falling momentum fully intact.
+  // tick with the momentum the taut line leaves it.
   if (air.mode === 'deploying' && air.ticks >= AIR.deployTicks) {
     air.ropeLength = Math.hypot(
       fighter.x + offset[0] - air.anchorX,
       air.y + offset[1] - air.anchorY,
     );
+    catchSwing(fighter, offset, direction);
     air.mode = 'swinging';
     air.ticks = 0;
     air.reelRamp = 0;
@@ -370,6 +390,25 @@ export function advanceAerial(fighter, other, index, action) {
       air.blocked = true;
       air.blockReason = 'height';
       air.clearDirection = Math.sign(air.anchorX - fighter.x);
+      const returning = (fighter.x - air.strandedX) * air.clearDirection > 1e-4;
+      air.strandedTicks = returning ? 0 : air.strandedTicks + 1;
+      air.strandedX = fighter.x;
+      // An opponent can stand between the spider and its anchor, leaving no way
+      // back. The line gives way so the player can fall and cast again.
+      if (air.strandedTicks >= AIR.strandedTicks) {
+        Object.assign(air, {
+          mode: 'falling',
+          ticks: 0,
+          animationTicks: 0,
+          retrievalTicks: 0,
+          strandedTicks: 0,
+          releaseY: air.y,
+          vy: 0,
+          blocked: false,
+          blockReason: null,
+          clearDirection: 0,
+        });
+      }
       return true;
     }
     air.mode = 'reattaching';
@@ -379,7 +418,7 @@ export function advanceAerial(fighter, other, index, action) {
     air.exitVx = air.vx;
     // Finish the grip where the swing and steering actually left the spider,
     // letting a little lateral momentum glide out, instead of dragging it back
-    // to the cast point during the last 18 ticks.
+    // to the cast point during the grip.
     air.landingX = clampToStick(
       legalX(fighter, other, index, fighter.x + air.vx * AIR.reattachTicks * DT),
       fighter.x,

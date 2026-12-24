@@ -11,6 +11,8 @@ export const BITE = Object.freeze({
   fangPivot: [-0.24, 0.59655947, 1.59],
   tip: [-0.055, 0.49655944, 1.74000001],
 });
+// Shared by the combat phases and the joint poses, so tuning one moves both.
+export const BITE_TICKS = Object.freeze({ windup: 14, active: 5, recovery: 13, snap: 3 });
 export const HURT_PLANES = Object.freeze([
   [0.276865304, -0.483041581, 0.830672278, 0.820835687],
   [-0.276865286, -0.483041688, 0.830672223, 0.82083548],
@@ -33,12 +35,14 @@ export const mixPose = (a, b, t) =>
   );
 const smooth = (t) => t * t * (3 - 2 * t);
 const forelegPose = (phase, ticks) => {
-  if (phase === 'windup') return { rear: smooth(Math.min(1, (ticks + 1) / 18)), strike: 0 };
+  if (phase === 'windup')
+    return { rear: smooth(Math.min(1, (ticks + 1) / BITE_TICKS.windup)), strike: 0 };
   if (phase === 'active') {
-    const snap = smooth(Math.min(1, (ticks + 1) / 3));
+    const snap = smooth(Math.min(1, (ticks + 1) / BITE_TICKS.snap));
     return { rear: 1 - snap, strike: snap };
   }
-  if (phase === 'recovery') return { rear: 0, strike: 1 - smooth(Math.min(1, (ticks + 1) / 21)) };
+  if (phase === 'recovery')
+    return { rear: 0, strike: 1 - smooth(Math.min(1, (ticks + 1) / BITE_TICKS.recovery)) };
   return { rear: 0, strike: 0 };
 };
 export function bitePose(phase, ticks = 0) {
@@ -46,15 +50,23 @@ export function bitePose(phase, ticks = 0) {
 }
 function jawPose(phase, ticks) {
   if (phase === 'windup')
-    return mixPose({ jaw: 0, fang: 0 }, { jaw: 0.15, fang: 0.45 }, Math.min(1, (ticks + 1) / 18));
+    return mixPose(
+      { jaw: 0, fang: 0 },
+      { jaw: 0.15, fang: 0.45 },
+      Math.min(1, (ticks + 1) / BITE_TICKS.windup),
+    );
   if (phase === 'active')
     return mixPose(
       { jaw: 0.15, fang: 0.45 },
       { jaw: -0.65, fang: -0.8 },
-      Math.min(1, (ticks + 1) / 3),
+      Math.min(1, (ticks + 1) / BITE_TICKS.snap),
     );
   if (phase === 'recovery')
-    return mixPose({ jaw: -0.65, fang: -0.8 }, { jaw: 0, fang: 0 }, Math.min(1, (ticks + 1) / 21));
+    return mixPose(
+      { jaw: -0.65, fang: -0.8 },
+      { jaw: 0, fang: 0 },
+      Math.min(1, (ticks + 1) / BITE_TICKS.recovery),
+    );
   return { jaw: 0, fang: 0 };
 }
 const rotateAtX = (point, pivot, angle) => {

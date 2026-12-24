@@ -1,5 +1,7 @@
 import { AIR, outletOffset } from './aerial.js';
 
+// Turning over must finish within the shortest possible cast and return.
+const FLIP_TICKS = 12;
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const smooth = (value) => {
   const t = clamp(value, 0, 1);
@@ -24,13 +26,13 @@ export function hangingPose(fighter, forward = fighter?.forward ?? 1) {
     air.mode === 'reattaching'
       ? 1 - smooth(air.ticks / AIR.reattachTicks)
       : air.mode === 'falling'
-        ? smooth(age / 10)
+        ? smooth(age / 6)
         : 1;
   const suspended = ['deploying', 'swinging', 'reeling', 'reattaching'].includes(air.mode);
   // Rotation adds height to the silhouette. Keep the calibrated folded envelope
   // near the floor and below an opponent, and settle before the final twig grip.
   const clearance = smooth((-air.y - 0.65) / 0.35) * smooth((air.y - AIR.groundY - 0.35) / 0.5);
-  const phase = age * 0.14;
+  const phase = age * 0.2;
   const drift = clamp((air.vx * forward) / AIR.maxSwingSpeed, -1, 1);
   const offset = outletOffset({ forward });
   const ropeX = air.anchorX - (fighter.x + offset[0]);
@@ -43,12 +45,12 @@ export function hangingPose(fighter, forward = fighter?.forward ?? 1) {
     clearance;
   const climb =
     air.mode === 'reeling' && !air.blocked
-      ? smooth(air.ticks / 10) * clamp(air.vy / AIR.reelSpeed, 0, 1)
+      ? smooth(air.ticks / 6) * clamp(air.vy / AIR.reelSpeed, 0, 1)
       : 0;
   const retrieving = suspended;
   const castAge = Math.max(0, age - (air.retrievalTicks ?? 0));
   const upright = retrieving
-    ? smooth(castAge / 18) * (1 - smooth((air.retrievalTicks ?? 0) / 18))
-    : smooth(age / 18);
+    ? smooth(castAge / FLIP_TICKS) * (1 - smooth((air.retrievalTicks ?? 0) / FLIP_TICKS))
+    : smooth(age / FLIP_TICKS);
   return { blend, upright, pitch, phase, motion, climb, drift };
 }

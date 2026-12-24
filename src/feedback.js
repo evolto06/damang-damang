@@ -171,7 +171,7 @@ export function fightFeedback(runtime, index = 0) {
         : `${opponentName} above · Steer ${clearLabel(player, keys)} to clear them and keep climbing.`
       : returnPrompt(player, keys);
   else if (waiting)
-    prompt = `${opponentName} returning · Movement, bite and lunge wait for their grip.`;
+    prompt = `${opponentName} returning · Reposition with ${keys.move}; attacks wait for their grip.`;
   else if (player.phase === 'webstun') prompt = 'Web stunned · Briefly trapped; wait to recover.';
   else if (player.phase === 'webwindup')
     prompt = 'Web windup · Stand tall and curl the abdomen forward.';
@@ -217,8 +217,6 @@ export function fightFeedback(runtime, index = 0) {
     },
     movementDisabled:
       !!frozen ||
-      (attached
-        ? waiting || player.phase !== 'idle'
-        : ['grounded', 'reattaching'].includes(player.air.mode)),
+      (attached ? player.phase !== 'idle' : ['grounded', 'reattaching'].includes(player.air.mode)),
   };
 }

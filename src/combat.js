@@ -1,8 +1,15 @@
 import { createMover, moveFighter, resolveContact, RULES } from './movement.js';
 import { bitePose, biteContact, mixPose, BITE_CENTER_REACH, BITE_TICKS } from './bite-profile.js';
 import { WEB, webPose, launchWeb, advanceWebs } from './web-attack.js';
-import { AIR, createAir, isAttached, releaseStick, advanceAerial } from './aerial.js';
-import { getStage, sameStick, stickHeight } from './stage.js';
+import {
+  AIR,
+  createAir,
+  isAttached,
+  landingSeparation,
+  releaseStick,
+  advanceAerial,
+} from './aerial.js';
+import { clampToStick, getStage, sameStick, stickHeight } from './stage.js';
 import { createIdle, advanceIdle } from './idle-pose.js';
 import { createBuffer, holdInput, resolveInput, clearBuffer } from './input-buffer.js';
 
@@ -144,6 +151,32 @@ function transition(fighter) {
   );
 }
 
+// Attacks wait for the opponent's grip, but footwork does not. A fighter on silk,
+// or still level with the twig, keeps a landing space: the waiting fighter may
+// walk away from it but never into it, so nobody can be shut out of returning.
+function moveWhileWaiting(fighter, other, direction) {
+  const from = fighter.x;
+  moveFighter(fighter, { direction }, 1 / COMBAT.tickRate, fighter.phase === 'idle');
+  let x = clampToStick(fighter.x, from, fighter.stage);
+  const level = other.air.y > fighter.air.y - AIR.clearance;
+  const returning = !['falling', 'grounded'].includes(other.air.mode);
+  const sharesTwig = sameStick(from, other.air.anchorX, fighter.stage);
+  if (level || (returning && sharesTwig)) {
+    // Guard the climber and the place they will grip, whichever is nearer. That
+    // place is the end of the twig while they hang beyond it.
+    const { mode, landingX } = other.air;
+    const ends = [other.x];
+    if (mode === 'reattaching') ends.push(landingX);
+    else if (sharesTwig) ends.push(clampToStick(other.x, from, fighter.stage));
+    const claimed = ends.reduce((a, b) => (Math.abs(from - b) < Math.abs(from - a) ? b : a));
+    const side = Math.sign(from - claimed) || -fighter.forward;
+    const room = Math.min(landingSeparation(other, fighter), Math.abs(from - claimed));
+    if ((x - claimed) * side < room) x = claimed + side * room;
+  }
+  if (x !== fighter.x) fighter.velocity = 0;
+  fighter.x = x;
+}
+
 // Phases last exactly their COMBAT/WEB tick counts, and the following tick is
 // available again. A hit's tick is the first of its stunned ticks. Both actions
 // are sampled before movement. Bite takes precedence over dash.
@@ -225,7 +258,6 @@ export function stepWorld(world, inputs = [{}, {}]) {
     }
     if (!isAttached(world.fighters[1 - index])) {
       fighter.pose = fighterPose(fighter);
-      moveFighter(fighter, {}, 1 / COMBAT.tickRate, false);
       continue;
     }
     if (
@@ -270,6 +302,13 @@ export function stepWorld(world, inputs = [{}, {}]) {
     if (fighter.phase === 'windup' && fighter.phaseTicks >= COMBAT.windup - BITE_STEP.ticks)
       fighter.x += (fighter.forward * BITE_STEP.distance) / BITE_STEP.ticks;
   }
+  // Whoever still holds a twig moves after the airborne fighter, so both sides
+  // resolve against the same position whichever player they are.
+  world.fighters.forEach((fighter, index) => {
+    const other = world.fighters[1 - index];
+    if (isAttached(fighter) && !isAttached(other))
+      moveWhileWaiting(fighter, other, actions[index].direction);
+  });
   if (world.fighters.every(isAttached))
     resolveContact(
       world.fighters,

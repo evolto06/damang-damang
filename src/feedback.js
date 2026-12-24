@@ -130,12 +130,13 @@ const returnPrompt = (fighter, keys) =>
   })[fighter.air.mode];
 
 // Presentation reads the same eligibility gates as combat; it never queues input.
-export function fightFeedback(runtime) {
+export function fightFeedback(runtime, index = 0) {
   const { world, ready, paused } = runtime;
-  const [player, opponent] = world.fighters;
+  const player = world.fighters[index],
+    opponent = world.fighters[1 - index];
   const pvp = runtime.mode === 'pvp';
-  const keys = keysFor(runtime.mode, 0, runtime.inputSources?.[0]);
-  const opponentName = pvp ? 'P2' : 'Opponent';
+  const keys = keysFor(runtime.mode, index, runtime.inputSources?.[index]);
+  const opponentName = pvp ? (index ? 'P1' : 'P2') : 'Opponent';
   const lifecycle =
     world.status !== 'playing' ? 'Round over' : paused ? 'Paused' : !ready ? 'Loading' : '';
   const frozen = lifecycle || (world.hitstop > 0 ? 'Contact hold' : '');
@@ -155,7 +156,10 @@ export function fightFeedback(runtime) {
   const shootReason =
     stickReason ||
     (player.webCooldown > 0 ? `Wait ${(Math.ceil(player.webCooldown / 6) / 10).toFixed(1)}s` : '');
-  let prompt = `Close in, then ${keys.bite} bites; ${keys.shoot} shoots a stunning web.`;
+  let prompt =
+    runtime.inputSources?.[index] === 'touch'
+      ? 'Close in and tap Bite, or tap Shoot web to stun.'
+      : `Close in, then ${keys.bite} bites; ${keys.shoot} shoots a stunning web.`;
   if (world.status !== 'playing') prompt = 'Round over · Choose Fight again or press R to restart.';
   else if (paused) prompt = 'Paused · Resume with Esc or the Resume button.';
   else if (!ready) prompt = 'Preparing the spiders · Controls unlock when loading finishes.';
@@ -196,10 +200,10 @@ export function fightFeedback(runtime) {
     prompt,
     cooling,
     phases: world.fighters.map(
-      (fighter, index) =>
+      (fighter, side) =>
         lifecycle ||
         airLabels[fighter.air.mode] ||
-        (!isAttached(world.fighters[1 - index]) ? 'Return hold' : phaseLabels[fighter.phase]),
+        (!isAttached(world.fighters[1 - side]) ? 'Return hold' : phaseLabels[fighter.phase]),
     ),
     actions: {
       shoot: {

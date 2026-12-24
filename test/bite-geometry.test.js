@@ -76,8 +76,9 @@ function assertVisibleContact(world) {
 }
 
 test('rendered original fang apex follows the shared hinge arc on every windup and active tick, both faces', () => {
-  const world = closeWorld(0.2);
-  for (let tick = 0; tick < 24; tick++) {
+  // Beyond reach even though both attackers step in, so no hit freezes the arc.
+  const world = closeWorld(COMBAT.reach + COMBAT.biteStep + 0.2);
+  for (let tick = 0; tick < COMBAT.windup + COMBAT.active; tick++) {
     stepWorld(world, tick ? [{}, {}] : [{ bite: true }, { bite: true }]);
     render(world);
     for (const index of [0, 1])
@@ -99,7 +100,14 @@ test('rendered original fang apex follows the shared hinge arc on every windup a
 test('physical contact at the calibrated range touches GLB triangles; just outside and the old range whiff', () => {
   for (const reversed of [false, true])
     for (const attacker of [0, 1])
-      for (const gap of [0, 0.01, COMBAT.reach - 1e-6, COMBAT.reach, COMBAT.reach + 1e-5, 0.45]) {
+      for (const gap of [
+        0,
+        0.01,
+        COMBAT.reach - 1e-6,
+        COMBAT.reach,
+        COMBAT.reach + 1e-5,
+        COMBAT.reach + 0.4,
+      ]) {
         const world = closeWorld(gap, reversed),
           actions = [{}, {}];
         actions[attacker] = { bite: true };
@@ -128,7 +136,8 @@ test('the first displayed damage frame retains real fang contact even with six-t
   setReady(runtime, true);
   frameRuntime(runtime, 0);
   queueAction(runtime, 0, 'bite', 1);
-  for (const time of [100, 200, 300, 400]) frameRuntime(runtime, time);
+  for (let time = 100; !runtime.world.hitstop && time <= 400; time += 100)
+    frameRuntime(runtime, time);
   assert.equal(runtime.world.fighters[1].hp, 80);
   assert.ok(runtime.world.hitstop > 0);
   assertVisibleContact(runtime.world);

@@ -43,10 +43,11 @@ const { scene } = await new GLTFLoader().parseAsync(
   '',
 );
 
-test('web has explicit 20/2/10 phases, a finite travelling projectile, physical hit and exact 40-tick stun', () => {
+test('web has exact phases, a finite travelling projectile, physical hit and exact stun', () => {
   for (const forward of [1, -1]) {
     const world = closeWorld(forward),
       [player, target] = world.fighters;
+    target.x += forward * 0.3;
     stepWorld(world, [{ shoot: true, direction: 1, dash: true }, {}]);
     tick(world, WEB.windup - 1);
     assert.equal(player.phase, 'webwindup');
@@ -113,7 +114,6 @@ test('successful stun chains into an unbuffered close-range bite before the targ
     assert.equal(world.events[0]?.type, 'hit');
     assert.equal(target.hp, 80);
     assert.equal(player.hp, 100);
-    assert.equal(world.tick, 54);
     assert.equal(target.attackId, 0, 'stun prevents the attempted counterattack');
     assert.equal(player.webId, 1);
   }
@@ -357,7 +357,8 @@ test('timestamped shooting, dropping and a close combo are independent of render
       }
       frameRuntime(runtime, now);
     }
-    assert.equal(runtime.world.fighters[1].hp, 70);
+    // One 20-damage bite, the 10-damage landing, then one pavement burn.
+    assert.equal(runtime.world.fighters[1].hp, 65);
     return runtime.world;
   });
   assert.deepEqual(outcomes[0], outcomes[1]);

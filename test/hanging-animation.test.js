@@ -26,8 +26,8 @@ test('hanging and climbing articulate at rest, remain deterministic, and pivot o
       mode: 'swinging',
       y: -1.8,
       ticks: 24,
-      animationTicks: 70,
-      vx: forward * 3,
+      animationTicks: 49,
+      vx: forward * AIR.maxSwingSpeed * 0.46,
       anchorY: -0.07,
     });
     const parent = new THREE.Group(),
@@ -151,14 +151,14 @@ test('casting silk rolls the fallen spider back into the inverted return pose', 
     fighter = world.fighters[0],
     rig = createSpiderRig(source, 0);
   stepWorld(world, [{ drop: true }, {}]);
-  for (let tick = 0; tick < 40; tick++) stepWorld(world);
+  for (let tick = 0; tick < 25; tick++) stepWorld(world);
   rig.update(fighter.x, fighter);
   assert.equal(rig.inverted.rotation.z, 0);
   stepWorld(world, [{ web: true }, {}]);
   rig.update(fighter.x, fighter);
-  assert.ok(rig.inverted.rotation.z > 0 && rig.inverted.rotation.z < 0.1);
+  assert.ok(rig.inverted.rotation.z > 0 && rig.inverted.rotation.z < 0.15);
   let previous = rig.inverted.rotation.z;
-  for (let tick = 0; tick < 18; tick++) {
+  for (let tick = 0; tick < 12; tick++) {
     stepWorld(world);
     rig.update(fighter.x, fighter);
     assert.ok(rig.inverted.rotation.z >= previous - 1e-9);

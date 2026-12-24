@@ -37,9 +37,9 @@ test('drop releases under gravity with retained momentum; it wins simultaneous w
 test('falling reaches the visible ground and stays recoverable before the round expires', () => {
   const world = createWorld();
   stepWorld(world, [{ drop: true }, {}]);
-  tick(world, 90);
-  const player = world.fighters[0],
-    ground = structuredClone(player.air);
+  const player = world.fighters[0];
+  while (player.air.mode !== 'grounded') stepWorld(world);
+  const ground = structuredClone(player.air);
   assert.equal(ground.mode, 'grounded');
   assert.equal(ground.y, AIR.groundY);
   tick(world, 30);
@@ -98,10 +98,11 @@ test('one C press deploys, swings, climbs and smoothly reattaches both endpoint 
         ),
       );
       assert.ok(Math.abs(player.x) <= RULES.limit + 1e-9);
-      assert.ok(maxLandingStep < 0.05);
+      // The grip never moves faster than the winch and swing that feed it.
+      assert.ok(maxLandingStep < Math.hypot(AIR.reelSpeed, AIR.maxSwingSpeed) / 60);
     }
 });
-test('the sixth cast tick attaches visible silk into a momentum-preserving swing before the winch', () => {
+test('the last cast tick attaches visible silk into a momentum-preserving swing before the winch', () => {
   for (const grounded of [false, true])
     for (const direction of [-1, 0, 1]) {
       const world = createWorld(),
@@ -130,7 +131,9 @@ test('the sixth cast tick attaches visible silk into a momentum-preserving swing
       assert.equal(player.air.mode, 'swinging');
       // A taut catch can redirect the fall but never adds speed or snaps straight
       // into the winch rate.
-      assert.ok(Math.hypot(player.air.vx, player.air.vy) <= energy + 0.25);
+      assert.ok(
+        Math.hypot(player.air.vx, player.air.vy) <= energy + (AIR.pump + AIR.swingGravity) / 60,
+      );
       assert.ok(Math.abs(player.air.vy - AIR.reelSpeed) > 1e-6);
       const { origin, anchor, end } = silkEndpoints(player);
       assert.ok(end.every((value, axis) => Math.abs(value - anchor[axis]) < 1e-9));
@@ -156,6 +159,27 @@ test('the sixth cast tick attaches visible silk into a momentum-preserving swing
       assert.ok(sawReel);
       assert.equal(player.air.mode, 'attached');
     }
+});
+
+test('steering through the catch turns a straight fall into swing without adding speed', () => {
+  const drop = (direction) => {
+    const world = createWorld(),
+      player = world.fighters[0];
+    stepWorld(world, [{ drop: true }, {}]);
+    tick(world, 15);
+    stepWorld(world, [{ web: true, direction }, {}]);
+    tick(world, AIR.deployTicks - 2, [{ direction }, {}]);
+    const speed = Math.hypot(player.air.vx, player.air.vy);
+    stepWorld(world, [{ direction }, {}]);
+    assert.equal(player.air.mode, 'swinging');
+    return { vx: player.air.vx, speed };
+  };
+  assert.ok(Math.abs(drop(0).vx) < 1e-9);
+  for (const direction of [-1, 1]) {
+    const { vx, speed } = drop(direction);
+    assert.ok(vx * direction > speed * 0.4);
+    assert.ok(Math.abs(vx) <= speed + (AIR.pump + AIR.swingGravity) / 60);
+  }
 });
 
 test('silk fires from the cast spinneret and keeps forward momentum instead of pulling back to the drop point', () => {
@@ -345,12 +369,12 @@ test('A/D applies opposing tangential force and a released pump retains swing mo
   const left = pendulumWorld(),
     right = pendulumWorld(),
     neutral = pendulumWorld();
-  tick(left, 15, [{ direction: -1 }, {}]);
-  tick(right, 15, [{ direction: 1 }, {}]);
-  tick(neutral, 30);
+  tick(left, 6, [{ direction: -1 }, {}]);
+  tick(right, 6, [{ direction: 1 }, {}]);
+  tick(neutral, 11);
   const pulseX = right.fighters[0].x;
-  tick(left, 15);
-  tick(right, 15);
+  tick(left, 5);
+  tick(right, 5);
   assert.ok(right.fighters[0].x > pulseX + 0.1);
   assert.ok(right.fighters[0].air.vx > 0.25);
   assert.ok(Math.abs(left.fighters[0].x + right.fighters[0].x + 4) < 1e-9);

@@ -340,8 +340,9 @@ test('two controller queues trade bites and stay identical at 30/60/144 render H
     assert.equal(decisions, 0);
     assert.equal(runtime.world.tick, 120);
     assert.deepEqual(
+      // The trade costs 20 each; both then land once before casting silk.
       runtime.world.fighters.map((f) => f.hp),
-      [80, 80],
+      [70, 70],
     );
     assert.ok(runtime.controls.every((controls) => controls.inputs.length === 0));
     return runtime.world;

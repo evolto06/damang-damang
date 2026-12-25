@@ -47,6 +47,12 @@ export function hangingPose(fighter, forward = fighter?.forward ?? 1) {
     air.mode === 'reeling' && !air.blocked
       ? smooth(air.ticks / 6) * clamp(air.vy / AIR.reelSpeed, 0, 1)
       : 0;
+  // Dead spiders roll onto their backs with the legs drawn in.
+  if (fighter.deathTicks !== undefined) {
+    const over = smooth(fighter.deathTicks / 22);
+    const from = air.landed ? 1 : 0;
+    return { blend, upright: from * (1 - over), pitch: 0, phase, motion: 0, climb: 0, drift: 0 };
+  }
   const retrieving = suspended;
   const castAge = Math.max(0, age - (air.retrievalTicks ?? 0));
   const upright = retrieving

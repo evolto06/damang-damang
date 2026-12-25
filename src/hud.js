@@ -77,7 +77,7 @@ export function createHud({ runtime, input }) {
       const panel = panels[index],
         wins = series.wins[index],
         width = `${(fighter.hp / COMBAT.maxHealth) * 100}%`;
-      setText(panel.score, [0, 1].map((point) => (point < wins ? '●' : '○')).join(' '));
+      setText(panel.score, [0, 1].map((point) => (point < wins ? '●' : '○')).join(''));
       setAttribute(panel.score, 'aria-label', `P${index + 1} round wins: ${wins} of 2`);
       setText(panel.hp, String(fighter.hp));
       setAttribute(panel.health, 'aria-valuenow', fighter.hp);

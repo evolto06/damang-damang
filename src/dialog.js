@@ -4,7 +4,7 @@ import { resultCopy } from './match-flow.js';
 const PAUSE = Object.freeze({
   title: 'Fight paused.',
   copy: 'Take a moment. Resume when you’re ready.',
-  action: 'Tuloy / Resume →',
+  action: 'Resume',
   actionLabel: 'Resume game',
 });
 
@@ -16,6 +16,7 @@ export function renderDialog(kind, { runtime, series }) {
     pvp = runtime.mode === 'pvp';
   const { winner, endReason } = runtime.world;
   const content = result ? resultCopy({ winner, endReason, mode: runtime.mode, series }) : PAUSE;
+  byId('overlay').dataset.kind = kind;
   byId('dialog-title').textContent = content.title;
   byId('dialog-copy').textContent = content.copy;
   if (content.announcement) byId('round-announcement').textContent = content.announcement;

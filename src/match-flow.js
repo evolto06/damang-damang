@@ -50,7 +50,7 @@ export function resultCopy({ winner, endReason, mode, series }) {
     announcement: title,
     title: series.complete ? `${title.replace(/\.$/, '')} Match won.` : title,
     copy: `Score ${series.wins[0]} – ${series.wins[1]}. ${next}${endReason === 'timeout' ? ' Time is up: higher health wins.' : ''}`,
-    action: series.complete ? 'New match →' : 'Next round →',
+    action: series.complete ? 'New match' : 'Next round',
     actionLabel: series.complete ? 'Start new match' : 'Start next round',
   };
 }

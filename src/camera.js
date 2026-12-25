@@ -5,8 +5,8 @@ import { span, getStage } from './stage.js';
 
 const PAVEMENT = -2.55;
 // World space kept visible below the twigs while nobody has dropped.
-const DUEL_DEPTH = 2.3;
-const MIN_HALF_SPAN = 3.6;
+const DUEL_DEPTH = 1.15;
+const MIN_HALF_SPAN = 2.5;
 
 // Keep the framed volume between the HUD bands, including on short and wide
 // screens. Callers without a focus depth get the full drop to the pavement.
@@ -31,9 +31,9 @@ export function fitPlayCamera(
     usable = Math.max(1, height - topBand - bottomBand);
   const halfHeight = Math.max(focus.halfSpan / aspect, ((top - bottom) * height) / (2 * usable));
   const halfWidth = halfHeight * aspect;
-  // Spare height on tall or wide views reveals the street first, then sky.
+  // Spare height is shared, which keeps the stick near the middle of the view.
   const spare = (2 * halfHeight * usable) / height - (top - bottom);
-  bottom = Math.max(Math.min(floor, bottom), bottom - Math.max(0, spare));
+  bottom = Math.max(Math.min(floor, bottom), bottom - Math.max(0, spare) * 0.3);
   const center = bottom + halfHeight * (1 - (2 * bottomBand) / height);
   const centerX = focus.x;
   camera.left = centerX - halfWidth;
@@ -65,7 +65,7 @@ export function followCameraFocus(focus, fighters, stage, deltaSeconds = 1 / 60)
   const midpoint = (Math.min(...xs) + Math.max(...xs)) / 2;
   const targetSpan = Math.min(
     (high - low) / 2 + 1.8,
-    Math.max(MIN_HALF_SPAN, (Math.max(...xs) - Math.min(...xs)) / 2 + 1.8),
+    Math.max(MIN_HALF_SPAN, (Math.max(...xs) - Math.min(...xs)) / 2 + 1.5),
   );
   const targetX = Math.max(low, Math.min(high, midpoint));
   const blend = 1 - Math.exp(-7 * step);

@@ -13,7 +13,8 @@ import { RULES } from './movement.js';
 import { createRuntime, frameRuntime, pauseRuntime, restartRuntime, setReady } from './runtime.js';
 import { loadSetting, saveSetting } from './settings.js';
 
-const RESULT_DELAY = 1000;
+// Leaves room for the knockout fall and the move to the winner.
+const RESULT_DELAY = 1900;
 const canvas = byId('scene');
 const boot = window.__damangBoot ?? {};
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -225,11 +226,30 @@ canvas.addEventListener('webglcontextlost', (event) => {
 // monitors that do not refresh on tick boundaries.
 function blendFighters(world, alpha) {
   return world.fighters.map((fighter, index) => {
-    const from = world.previous?.[index] ?? { x: fighter.x, y: fighter.air.y };
-    const x = from.x + (fighter.x - from.x) * alpha;
-    const y = from.y + (fighter.air.y - from.y) * alpha;
-    const moved = x !== fighter.x || y !== fighter.air.y;
-    return { x, fighter: moved ? { ...fighter, x, air: { ...fighter.air, y } } : fighter };
+    const { air } = fighter;
+    const from = world.previous?.[index] ?? {
+      x: fighter.x,
+      y: air.y,
+      age: air.animationTicks,
+      retrieval: air.retrievalTicks,
+    };
+    const mix = (a, b) => a + (b - a) * alpha;
+    // Ages restart when a flight changes stage; only ever blend forwards.
+    const age = (a, b) => (b >= a ? mix(a, b) : b);
+    const x = mix(from.x, fighter.x);
+    return {
+      x,
+      fighter: {
+        ...fighter,
+        x,
+        air: {
+          ...air,
+          y: mix(from.y, air.y),
+          animationTicks: age(from.age, air.animationTicks),
+          retrievalTicks: age(from.retrieval, air.retrievalTicks),
+        },
+      },
+    };
   });
 }
 function trackResult(time) {
@@ -282,7 +302,7 @@ graphics.loadSpiders(`${import.meta.env.BASE_URL}models/spider.glb`).then(
     input.clear();
     game.assetsReady = true;
     boot.ready = true;
-    setStartStatus('Ready when you are. Choose Bot Match or PvP to begin.', 'ready');
+    setStartStatus('', 'ready');
   },
   (error) => {
     console.error('Spider model could not be loaded:', error);

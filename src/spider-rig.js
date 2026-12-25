@@ -8,8 +8,7 @@ import { RULES } from './movement.js';
 import { hangingPose } from './hanging-pose.js';
 import { idlePose } from './idle-pose.js';
 
-export const PLAYER_TINTS = Object.freeze(['#ffb340', '#4fd8d2']);
-const RIM_COLORS = Object.freeze(['#ffe2a0', '#b8fbff']);
+export const PLAYER_TINTS = Object.freeze(['#c8702f', '#8fb3a2']);
 
 export const ATTACHMENT = Object.freeze({
   scale: BITE.scale,
@@ -63,43 +62,12 @@ function segmentAxis(geometry) {
   }
   return { center, axis, length: max - min };
 }
-// The supplied cuticle colors are all near-black browns, which any tint only
-// darkens. Map their lightness to a wide neutral ramp so the player tint reads,
-// then band the abdomen and alternate leg joints for a clear silhouette.
-const LIGHTEST = 0.27;
-function cuticleShade(mesh, z) {
-  const { r, g, b } = mesh.material.color;
-  const lightness = Math.min(1, (r * 0.3 + g * 0.59 + b * 0.11) / LIGHTEST);
-  const base = 0.05 + 0.6 * lightness ** 1.5;
-  if (/^Opisthosoma/.test(mesh.name)) return base * (Math.sin(z * 5.2) > 0.25 ? 0.22 : 1.15);
-  const joint = mesh.name.match(/^Leg_[LR][1-4]_(\d)/);
-  return joint ? base * (Number(joint[1]) % 2 ? 0.5 : 1.35) : base;
-}
-// Edge light keeps dark legs readable against the street at small sizes.
-function addRimLight(material, color) {
-  const rim = { value: new THREE.Color(color) };
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.rimColor = rim;
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 rimColor;')
-      .replace(
-        '#include <opaque_fragment>',
-        `float rim = pow(1.0 - clamp(abs(normal.z), 0.0, 1.0), 2.2);
-        outgoingLight += rimColor * rim * 0.55;
-        #include <opaque_fragment>`,
-      );
-  };
-}
 function coloredGeometry(mesh) {
   const geometry = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
   geometry.applyMatrix4(mesh.matrixWorld);
   const colors = new Float32Array(geometry.attributes.position.count * 3);
-  const positions = geometry.attributes.position;
-  for (let i = 0; i < positions.count; i += 3) {
-    // Shade whole triangles so bands keep crisp low-poly edges.
-    const z = (positions.getZ(i) + positions.getZ(i + 1) + positions.getZ(i + 2)) / 3;
-    colors.fill(cuticleShade(mesh, z), i * 3, i * 3 + 9);
-  }
+  const { r, g, b } = mesh.material.color;
+  for (let i = 0; i < colors.length; i += 3) colors.set([r, g, b], i);
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.deleteAttribute('uv');
   return geometry;
@@ -126,12 +94,10 @@ export function createSpiderRig(source, index) {
   abdomen.add(spinneret);
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.5,
+    roughness: 0.78,
     flatShading: true,
     color: PLAYER_TINTS[index],
-    fog: false,
   });
-  addRimLight(material, RIM_COLORS[index]);
   const bodyParts = [],
     abdomenParts = [],
     mouthParts = [],
@@ -251,6 +217,7 @@ export function createSpiderRig(source, index) {
       originalNormals,
       clawStart,
       clawCenter,
+      points: [],
       contact: new THREE.Vector3(),
       stance: true,
     });
@@ -271,6 +238,18 @@ export function createSpiderRig(source, index) {
     legs,
     forward,
     index,
+    skin: null,
+    // Swaps the calibration meshes for the detailed animal posed by the same joints.
+    dress(createSkin) {
+      for (const mesh of [body, abdomenMesh, ...legs.map((leg) => leg.mesh)])
+        mesh.removeFromParent();
+      mouth.traverse((node) => {
+        if (node.isMesh) node.visible = false;
+      });
+      for (const mesh of mouth.children.filter((node) => node.isMesh)) mesh.removeFromParent();
+      rig.skin = createSkin(rig);
+      rig.lastX = NaN;
+    },
     update: (x, fighter) => updateSpiderRig(rig, x, fighter),
   };
   updateSpiderRig(rig, index ? RULES.opponentX : RULES.startX);
@@ -481,6 +460,12 @@ function updateSpiderRig(rig, x, fighter) {
       points[joint].x = h.x + (points[joint].x - h.x) * ATTACHMENT.legReach;
       points[joint].z = h.z + (points[joint].z - h.z) * ATTACHMENT.legReach;
     }
+    leg.points = points;
+    leg.contact.copy(points[7]);
+    leg.stance =
+      airBlend === 0 &&
+      (braced || idle.blend === 1 || (cycle.stance && !(attacking && leg.number < 2)));
+    if (rig.skin) continue;
     const positions = leg.mesh.geometry.attributes.position,
       normals = leg.mesh.geometry.attributes.normal;
     for (let j = 0; j < 7; j++) {
@@ -522,11 +507,8 @@ function updateSpiderRig(rig, x, fighter) {
     }
     positions.needsUpdate = true;
     normals.needsUpdate = true;
-    leg.contact.copy(posedToe);
-    leg.stance =
-      airBlend === 0 &&
-      (braced || idle.blend === 1 || (cycle.stance && !(attacking && leg.number < 2)));
   }
+  rig.skin?.update(fighter);
 }
 export function inspectRig(rig) {
   rig.root.updateWorldMatrix(true, true);

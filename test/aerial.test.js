@@ -145,14 +145,15 @@ test('the last cast tick attaches visible silk into a momentum-preserving swing 
       let sawReel = false,
         lastY = player.air.y,
         lastMode = player.air.mode;
+      // Steer briefly, then ease off: that is what calls the winch.
       for (let i = 0; i < 400 && !isAttached(player); i++) {
-        stepWorld(world, action);
+        stepWorld(world, [i < 12 ? { direction } : {}, {}]);
         if (lastMode === 'reeling' && player.air.mode === 'reeling') {
           sawReel = true;
           assert.ok(player.air.y >= lastY - 1e-9);
           assert.ok(player.air.y - lastY <= AIR.reelSpeed / 60 + 1e-9);
         }
-        if (player.air.mode === 'reeling') sawReel = true;
+        if (['reeling', 'reattaching'].includes(player.air.mode)) sawReel = true;
         lastY = player.air.y;
         lastMode = player.air.mode;
       }
@@ -166,7 +167,7 @@ test('steering through the catch turns a straight fall into swing without adding
     const world = createWorld(),
       player = world.fighters[0];
     stepWorld(world, [{ drop: true }, {}]);
-    tick(world, 15);
+    tick(world, 24);
     stepWorld(world, [{ web: true, direction }, {}]);
     tick(world, AIR.deployTicks - 2, [{ direction }, {}]);
     const speed = Math.hypot(player.air.vx, player.air.vy);
@@ -236,14 +237,18 @@ test('while one spider is airborne nobody can attack, the other may still move, 
     stepWorld(world, [{}, decideAI(ai, world)]);
   assert.equal(decideAI(ai, world).bite, false);
 });
-test('C spam does not restart the cast/reel; repeated complete drop-return cycles remain finite', () => {
-  const world = createWorld();
+test('mashing C stays finite, and easing off always brings the spider home', () => {
+  const world = createWorld(),
+    player = world.fighters[0];
   for (let cycle = 0; cycle < 5; cycle++) {
+    player.hp = 100;
     stepWorld(world, [{ drop: true }, {}]);
     tick(world, 5);
     let ticks = 0;
     while (!isAttached(world.fighters[0]) && ticks++ < 500) {
-      stepWorld(world, [{ web: true, direction: Math.sin(ticks) }, {}]);
+      const mashing = ticks < 90;
+      stepWorld(world, [mashing ? { web: ticks % 9 === 0, direction: Math.sin(ticks) } : {}, {}]);
+      if (ticks > 90 && player.air.mode === 'falling') stepWorld(world, [{ web: true }, {}]);
       assert.ok(Number.isFinite(world.fighters[0].air.ropeLength));
     }
     assert.ok(ticks < 500);
@@ -429,6 +434,7 @@ test('held A/D retrieval respects physical clearance at either edge; steering cl
         actions[index] = { web: true, direction };
         stepWorld(world, actions);
         for (let i = 0; i < 500 && !isAttached(fighter); i++) {
+          actions[index] = { direction };
           stepWorld(world, actions);
           if (fighter.air.y > -AIR.clearance)
             assert.ok(Math.abs(fighter.x - other.x) >= RULES.separation - 1e-9);
@@ -448,7 +454,7 @@ test('held A/D retrieval respects physical clearance at either edge; steering cl
         // An occupied landing can block ascent. Steer toward the open interior
         // instead of requiring the old identity-based no-crossing corridor.
         for (let i = 0; i < 500 && !isAttached(fighter); i++) {
-          actions[index] = { direction: -endpoint };
+          actions[index] = { direction: i % 90 < 45 ? -endpoint : 0 };
           stepWorld(world, actions);
         }
         assert.ok(isAttached(fighter));

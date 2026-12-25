@@ -25,16 +25,19 @@ test('a chasing opponent can never overlap, shove or shut out a climber, in eith
           const side = chaser.x + RULES.separation <= high ? 1 : -1;
           climber.x = chaser.x + side * RULES.separation;
           climber.air.y = chaser.air.y;
+          // Isolate the way home from the strike that would clear it.
+          climber.swingCooldown = 9999;
           const context = JSON.stringify({ stage, slot, start, castAt, steer });
           for (let tick = 0; tick === 0 || (!isAttached(climber) && tick < 600); tick++) {
             const actions = [];
             const x = climber.x;
             // After any forced release, fall briefly before casting again.
-            const cast = tick >= castAt && (tick < 60 || climber.air.ticks > 20);
+            const free = ['falling', 'grounded'].includes(climber.air.mode);
+            const cast = free && tick >= castAt && (tick < 60 || climber.air.ticks > 20);
             actions[slot] = {
               drop: tick === 0,
               web: cast || climber.air.mode === 'grounded',
-              direction: climber.air.blocked ? climber.air.clearDirection : steer,
+              direction: climber.air.blocked ? climber.air.clearDirection : tick < 90 ? steer : 0,
             };
             actions[1 - slot] = { direction: Math.sign(climber.x - chaser.x), bite: true };
             stepWorld(world, actions);

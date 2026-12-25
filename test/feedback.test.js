@@ -41,7 +41,7 @@ test('recovery guidance distinguishes manual C return, automatic retrieval and g
   for (const mode of ['deploying', 'swinging', 'reeling', 'reattaching']) {
     player.air.mode = mode;
     const feedback = fightFeedback(runtime);
-    assert.equal(feedback.actions.web.disabled, true);
+    assert.equal(feedback.actions.web.disabled, mode !== 'swinging', 'a swing can be let go');
     assert.equal(feedback.movementDisabled, mode === 'reattaching');
   }
   player.air.mode = 'grounded';

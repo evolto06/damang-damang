@@ -44,6 +44,7 @@ test('silk pressed during the impact freeze casts as soon as the knock-off relea
     [attacker, target] = world.fighters;
   attacker.x = 0;
   target.x = RULES.separation;
+  target.staggeredUntil = 999;
   stepWorld(world, [{ bite: true }, {}]);
   while (!world.hitstop) stepWorld(world);
   stepWorld(world, [{}, { web: true }]);

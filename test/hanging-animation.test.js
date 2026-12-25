@@ -7,7 +7,7 @@ import { createSpiderRig, inspectRig } from '../src/spider-rig.js';
 import { AIR, silkEndpoints } from '../src/aerial.js';
 import { RULES } from '../src/movement.js';
 import { createWorld, stepWorld } from '../src/combat.js';
-import { createSilkLine } from '../src/silk.js';
+import { silkSpan } from '../src/silk.js';
 import { createHeldStick } from '../src/scene.js';
 
 const file = await readFile(new URL('../public/models/spider.glb', import.meta.url));
@@ -32,21 +32,16 @@ test('hanging and climbing articulate at rest, remain deterministic, and pivot o
     });
     const parent = new THREE.Group(),
       rig = createSpiderRig(source, 0),
-      fresh = createSpiderRig(source, 0),
-      silk = createSilkLine(parent);
+      fresh = createSpiderRig(source, 0);
     parent.add(rig.root);
     const sample = () => {
       const before = JSON.stringify(fighter);
       rig.update(fighter.x, fighter);
-      silk.update(rig, fighter);
+      const span = silkSpan(rig, fighter, parent);
       assert.equal(JSON.stringify(fighter), before, 'rendering does not mutate simulation');
       const expected = new THREE.Vector3(...silkEndpoints(fighter).origin);
       assert.ok(rig.spinneret.getWorldPosition(new THREE.Vector3()).distanceTo(expected) < 1e-9);
-      assert.ok(
-        new THREE.Vector3()
-          .fromBufferAttribute(silk.line.geometry.attributes.position, 0)
-          .distanceTo(expected) < 1e-6,
-      );
+      assert.ok(span.start.distanceTo(expected) < 1e-6);
       return {
         feet: feet(rig),
         pitch: rig.inverted.rotation.x,

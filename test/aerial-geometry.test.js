@@ -8,7 +8,7 @@ import { createSpiderRig } from '../src/spider-rig.js';
 import { createHeldStick } from '../src/scene.js';
 import { AIR, silkEndpoints } from '../src/aerial.js';
 import { RULES } from '../src/movement.js';
-import { createSilkLine } from '../src/silk.js';
+import { silkSpan } from '../src/silk.js';
 import { fitPlayCamera } from '../src/camera.js';
 
 const file = await readFile(new URL('../public/models/spider.glb', import.meta.url));
@@ -41,8 +41,6 @@ test('visible silk tracks the original spinneret cap and the actual tapered twig
     stick = createHeldStick(scene),
     rig = createSpiderRig(source, 0);
   stick.add(rig.root);
-  const silk = createSilkLine(stick);
-  silk.setResolution(844, 390);
   const world = createWorld();
   world.fighters[0].x = -RULES.limit;
   stepWorld(world, [{ drop: true }, {}]);
@@ -52,20 +50,11 @@ test('visible silk tracks the original spinneret cap and the actual tapered twig
   const fighter = world.fighters[0];
   rig.update(fighter.x, fighter);
   scene.updateMatrixWorld(true);
-  silk.update(rig, fighter);
-  const expected = silkEndpoints(fighter),
-    positions = silk.line.geometry.attributes.position;
-  assert.ok(silk.line.visible);
-  assert.ok(
-    new THREE.Vector3()
-      .fromBufferAttribute(positions, 0)
-      .distanceTo(new THREE.Vector3(...expected.origin)) < 1e-6,
-  );
-  assert.ok(
-    new THREE.Vector3()
-      .fromBufferAttribute(positions, 1)
-      .distanceTo(new THREE.Vector3(...expected.anchor)) < 1e-6,
-  );
+  const span = silkSpan(rig, fighter, stick);
+  const expected = silkEndpoints(fighter);
+  assert.ok(span.visible);
+  assert.ok(span.start.distanceTo(new THREE.Vector3(...expected.origin)) < 1e-6);
+  assert.ok(span.end.distanceTo(new THREE.Vector3(...expected.anchor)) < 1e-6);
   const spinneret = source.getObjectByName('Spinneret_pair2_L');
   assert.ok(
     distanceToMesh(new THREE.Vector3(...AIR.outlet), spinneret, spinneret.matrixWorld) < 1e-7,

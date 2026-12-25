@@ -327,7 +327,10 @@ test('silk caught at the wrong height gives way when the opponent blocks the rou
   let released = false;
   for (let tick = 0; tick < 600 && !isAttached(fighter); tick++) {
     released ||= fighter.air.mode === 'falling';
-    stepWorld(world, [{ web: released && fighter.air.y < -1.5, direction: released ? 0 : 1 }, {}]);
+    stepWorld(world, [
+      { web: fighter.air.mode === 'falling' && fighter.air.y < -1.5, direction: released ? 0 : 1 },
+      {},
+    ]);
   }
   assert.ok(released);
   assert.equal(fighter.air.y, -0.9);

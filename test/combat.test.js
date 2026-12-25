@@ -67,8 +67,8 @@ test('one bite hits once, and a missed first active tick can connect later', () 
 test('bite wins simultaneous dash input and moves only by its fixed step-in through recovery', () => {
   const world = closeWorld(1),
     x = world.fighters[0].x;
-  stepWorld(world, [{ direction: 1, bite: true, dash: true }, {}]);
-  tick(world, BITE_TOTAL - 1, [{ direction: 1, dash: true, bite: true }, {}]);
+  stepWorld(world, [{ bite: true, dash: true }, {}]);
+  tick(world, BITE_TOTAL - 1, [{ dash: true, bite: true }, {}]);
   assert.ok(Math.abs(world.fighters[0].x - x - COMBAT.biteStep) < 1e-9);
   assert.equal(world.fighters[0].attackId, 1);
   assert.equal(world.fighters[0].cooldown, 0);

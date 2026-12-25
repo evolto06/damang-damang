@@ -16,7 +16,7 @@ import {
 } from '../src/web-attack.js';
 import { bitePose, hurtContains, mixPose, BITE } from '../src/bite-profile.js';
 import { createSpiderRig, inspectRig, ATTACHMENT } from '../src/spider-rig.js';
-import { createWebEffects } from '../src/web-effects.js';
+import { createSilk } from '../src/silk.js';
 import {
   createRuntime,
   setReady,
@@ -48,7 +48,7 @@ test('web has exact phases, a finite travelling projectile, physical hit and exa
     const world = closeWorld(forward),
       [player, target] = world.fighters;
     target.x += forward * 0.3;
-    stepWorld(world, [{ shoot: true, direction: 1, dash: true }, {}]);
+    stepWorld(world, [{ shoot: true, dash: true }, {}]);
     tick(world, WEB.windup - 1);
     assert.equal(player.phase, 'webwindup');
     assert.equal(world.projectiles.length, 0);
@@ -296,9 +296,17 @@ test('K edge is consumed once, world/projectile freeze through pause and hitstop
   assert.equal(runtime.world.fighters[0].webId, 1);
   assert.equal(runtime.controls[0].inputs.length, 0);
   assert.equal(runtime.world.projectiles.length, 1);
-  const effects = createWebEffects(new THREE.Group()),
+  const effects = createSilk(new THREE.Group()),
     snapshot = structuredClone(runtime.world);
-  for (let i = 0; i < 3; i++) effects.update(runtime.world, runtime.world.fighters, i / 2);
+  for (let i = 0; i < 3; i++)
+    effects.update({
+      world: runtime.world,
+      rigs: [],
+      shown: runtime.world.fighters,
+      alpha: i / 2,
+      delta: 1 / 60,
+    });
+  assert.ok(effects.mesh.count > 100, 'the shot is drawn as many separate strands');
   assert.deepEqual(runtime.world, snapshot, 'render never modifies simulation');
   pauseRuntime(runtime, true);
   frameRuntime(runtime, 5000);

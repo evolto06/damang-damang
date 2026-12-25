@@ -28,6 +28,13 @@ export const COMBAT = Object.freeze({
   groundDamage: 10,
   groundInterval: 60,
   groundBurn: 5,
+  // A landed attack frees the attacker early, so exchanges keep moving.
+  hitRecovery: 4,
+  // A second bite inside this window, or one on a netted target, breaks the grip.
+  staggerTicks: 120,
+  swingDamage: 15,
+  swingSpeed: 4.5,
+  swingCooldown: 40,
   hitstun: 11,
   hitstop: 6,
   lungeHitstop: 9,
@@ -35,9 +42,20 @@ export const COMBAT = Object.freeze({
   damage: 20,
   biteStep: BITE_STEP.distance,
   reach: BITE_CENTER_REACH - RULES.separation + BITE_STEP.distance,
-  knockback: 0.25,
+  knockback: 0.4,
   knockOffSpeed: 4.5,
   roundTicks: 60 * 60,
+});
+// Walking speed kept in each phase; anything missing stands its ground.
+const CONTROL = Object.freeze({
+  idle: 1,
+  windup: 0.5,
+  active: 0.3,
+  recovery: 0.6,
+  lungeactive: 1,
+  lungerecovery: 0.35,
+  webwindup: 0.35,
+  webrecovery: 0.6,
 });
 export const clearGap = (world) =>
   Math.max(0, Math.abs(world.fighters[1].x - world.fighters[0].x) - RULES.separation);
@@ -54,6 +72,8 @@ function createFighter(id, x, forward, stage) {
     phaseTicks: 0,
     pose: bitePose('idle'),
     webCooldown: 0,
+    swingCooldown: 0,
+    staggeredUntil: 0,
     webId: 0,
     attackId: 0,
     attackHit: false,
@@ -156,7 +176,7 @@ function transition(fighter) {
 // walk away from it but never into it, so nobody can be shut out of returning.
 function moveWhileWaiting(fighter, other, direction) {
   const from = fighter.x;
-  moveFighter(fighter, { direction }, 1 / COMBAT.tickRate, fighter.phase === 'idle');
+  moveFighter(fighter, { direction }, 1 / COMBAT.tickRate, CONTROL[fighter.phase] ?? 0);
   let x = clampToStick(fighter.x, from, fighter.stage);
   const level = other.air.y > fighter.air.y - AIR.clearance;
   const returning = !['falling', 'grounded'].includes(other.air.mode);
@@ -177,6 +197,45 @@ function moveWhileWaiting(fighter, other, direction) {
   fighter.x = x;
 }
 
+const losesGrip = (world, target) =>
+  target.phase === 'webstun' || world.tick < target.staggeredUntil;
+// Arriving fast on silk, or flung from it, slams into a fighter on the stick.
+// Collision has already stopped the attacker, so read the speed they came with.
+function swingStrike(world, previous, index) {
+  const fighter = world.fighters[index],
+    target = world.fighters[1 - index],
+    { air } = fighter,
+    before = previous[index].air;
+  if (isAttached(fighter) || !isAttached(target) || target.hp <= 0 || fighter.hp <= 0) return null;
+  if (!(before.mode === 'swinging' || before.flung) || fighter.swingCooldown) return null;
+  if (Math.hypot(before.vx, before.vy) < COMBAT.swingSpeed) return null;
+  const side = Math.sign(target.x - fighter.x) || Math.sign(before.vx);
+  const distance = Math.abs(target.x - fighter.x);
+  const reach = landingSeparation(fighter, target) + 0.06;
+  const level = air.y > target.air.y - AIR.clearance - 0.35 && air.y < target.air.y + 0.3;
+  const closing = before.vx * side > 1.5 || before.vy > 2.5;
+  if (distance > reach || !level || !closing) return null;
+  fighter.swingCooldown = COMBAT.swingCooldown;
+  return {
+    type: 'swinghit',
+    source: index,
+    target: 1 - index,
+    damage: COMBAT.swingDamage,
+    knockOff: true,
+    contact: {
+      t: 1,
+      pose: fighter.pose,
+      point: [target.x - side * 0.2, target.air.y - 0.24, 0.05],
+    },
+  };
+}
+// The attacker bounces off with part of their speed and stays on the line.
+function reboundFrom(world, hit, before) {
+  const { air } = world.fighters[hit.source];
+  air.vx = -before.vx * 0.45;
+  air.vy = Math.min(0, -Math.abs(before.vy) * 0.3);
+}
+
 // Phases last exactly their COMBAT/WEB tick counts, and the following tick is
 // available again. A hit's tick is the first of its stunned ticks. Both actions
 // are sampled before movement. Bite takes precedence over dash.
@@ -190,6 +249,8 @@ export function stepWorld(world, inputs = [{}, {}]) {
   world.previous = world.fighters.map((fighter) => ({
     x: fighter.x,
     y: fighter.air.y,
+    age: fighter.air.animationTicks,
+    retrieval: fighter.air.retrievalTicks,
   }));
   if (world.hitstop > 0) {
     world.fighters.forEach((fighter, index) => holdInput(fighter, inputs[index]));
@@ -207,7 +268,7 @@ export function stepWorld(world, inputs = [{}, {}]) {
       for (const hit of world.impact ?? []) {
         const target = world.fighters[hit.target],
           source = world.fighters[hit.source];
-        if (!target.hp || !isAttached(target)) continue;
+        if (!target.hp || !isAttached(target) || !hit.knockOff) continue;
         releaseStick(target);
         target.air.vx = (Math.sign(target.x - source.x) || -target.forward) * COMBAT.knockOffSpeed;
       }
@@ -221,7 +282,11 @@ export function stepWorld(world, inputs = [{}, {}]) {
   faceOpponent(world);
   for (const fighter of world.fighters) {
     fighter.webCooldown = Math.max(0, fighter.webCooldown - 1);
+    fighter.swingCooldown = Math.max(0, fighter.swingCooldown - 1);
     transition(fighter);
+    const recovering = ['recovery', 'lungerecovery'].includes(fighter.phase);
+    if (recovering && fighter.attackHit && fighter.phaseTicks >= COMBAT.hitRecovery)
+      enter(fighter, 'idle');
   }
   const actions = world.fighters.map((fighter, index) =>
     resolveInput(fighter, world.fighters[1 - index], inputs[index]),
@@ -297,7 +362,7 @@ export function stepWorld(world, inputs = [{}, {}]) {
         ? { direction: fighter.lungeDirection, dash: fighter.phaseTicks === 0 }
         : { direction: action.direction },
       1 / COMBAT.tickRate,
-      fighter.phase === 'idle' || lunging,
+      CONTROL[fighter.phase] ?? 0,
     );
     if (fighter.phase === 'windup' && fighter.phaseTicks >= COMBAT.windup - BITE_STEP.ticks)
       fighter.x += (fighter.forward * BITE_STEP.distance) / BITE_STEP.ticks;
@@ -363,9 +428,15 @@ export function stepWorld(world, inputs = [{}, {}]) {
         source: index,
         target: 1 - index,
         damage: fighter.phase === 'lungeactive' ? COMBAT.lungeDamage : COMBAT.damage,
+        // One bite staggers and keeps both on the stick; heavier blows break the grip.
+        knockOff: fighter.phase === 'lungeactive' || losesGrip(world, world.fighters[1 - index]),
         attackId: fighter.attackId,
         contact,
       });
+  }
+  for (const index of [0, 1]) {
+    const strike = swingStrike(world, previous, index);
+    if (strike) hits.push(strike);
   }
   if (hits.length) {
     const t = Math.min(...hits.map((hit) => hit.contact.t));
@@ -379,7 +450,8 @@ export function stepWorld(world, inputs = [{}, {}]) {
     world.impact = hits;
   }
   for (const hit of hits) {
-    world.fighters[hit.source].attackHit = true;
+    if (hit.type === 'swinghit') reboundFrom(world, hit, previous[hit.source].air);
+    else world.fighters[hit.source].attackHit = true;
     world.fighters[hit.source].pose = hit.contact.pose;
     const target = world.fighters[hit.target];
     target.hp = Math.max(0, target.hp - hit.damage);
@@ -387,6 +459,7 @@ export function stepWorld(world, inputs = [{}, {}]) {
     target.velocity = 0;
     target.dashRemaining = 0;
     target.hitTick = world.tick;
+    target.staggeredUntil = hit.knockOff ? 0 : world.tick + COMBAT.staggerTicks;
     clearBuffer(target);
     enter(target, target.hp ? 'hitstun' : 'ko');
   }

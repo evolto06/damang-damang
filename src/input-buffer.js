@@ -1,4 +1,4 @@
-import { isAttached } from './aerial.js';
+import { AIR, isAttached } from './aerial.js';
 
 // A press made up to this many ticks early fires on the first legal tick.
 export const BUFFER_TICKS = 8;
@@ -15,7 +15,11 @@ function hold(fighter, kind) {
   fighter.buffer.ticks = BUFFER_TICKS;
 }
 function canPerform(fighter, opponent, kind) {
-  if (kind === 'web') return ['falling', 'grounded'].includes(fighter.air.mode);
+  if (kind === 'web')
+    return (
+      ['falling', 'grounded'].includes(fighter.air.mode) ||
+      (fighter.air.mode === 'swinging' && fighter.air.ticks >= AIR.releaseTicks)
+    );
   if (!isAttached(fighter) || fighter.phase !== 'idle' || fighter.dashRemaining > 1e-9)
     return false;
   if (kind === 'drop') return true;
@@ -23,9 +27,10 @@ function canPerform(fighter, opponent, kind) {
   if (kind === 'dash') return fighter.cooldown <= 1e-8;
   return kind !== 'shoot' || fighter.webCooldown === 0;
 }
-// Silk is meaningless on the twig, and attacks are meaningless mid-air.
+// Attacks are meaningless mid-air. An early web press never waits: it would let
+// go of the very line it was meant to throw.
 const canWait = (fighter, kind) =>
-  kind === 'web' ? !isAttached(fighter) : isAttached(fighter) || fighter.air.mode === 'reattaching';
+  kind !== 'web' && (isAttached(fighter) || fighter.air.mode === 'reattaching');
 
 // Hitstop freezes play, so remember the newest press without ageing it. Silk is
 // accepted here because the frozen fighter may be about to leave the twig.

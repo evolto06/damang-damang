@@ -103,7 +103,8 @@ export function hintsFor(world, index = 0, mode = 'bot', input = 'keyboard') {
   if (!isAttached(fighter)) {
     if (fighter.air.blocked) return [hint('move', 'Clear', clearLabel(fighter, keys))];
     if (['falling', 'grounded'].includes(fighter.air.mode)) return [hint('web', 'Return')];
-    if (['swinging', 'reeling'].includes(fighter.air.mode)) return [hint('move', 'Steer')];
+    if (fighter.air.mode === 'swinging') return [hint('move', 'Swing'), hint('web', 'Let go')];
+    if (fighter.air.mode === 'reeling') return [hint('move', 'Steer')];
     return [];
   }
   if (!isAttached(opponent) || fighter.phase !== 'idle' || fighter.dashRemaining > 1e-9) return [];
@@ -124,7 +125,7 @@ const returnPrompt = (fighter, keys) =>
     falling: `Falling · Press ${keys.web} / Web to return.`,
     grounded: `Pavement hurts · Press ${keys.web} / Web to return now.`,
     deploying: 'Casting silk · Return is automatic.',
-    swinging: `Swinging · ${keys.move} steers; climbing starts automatically.`,
+    swinging: `Hold ${keys.move} to keep swinging. ${keys.web} lets go; stop steering to climb.`,
     reeling: `Climbing · ${keys.move} steers; wait for the grip.`,
     reattaching: 'Gripping the stick · Wait for your legs to attach.',
   })[fighter.air.mode];
@@ -150,7 +151,7 @@ export function fightFeedback(runtime, index = 0) {
   const cooling = player.cooldown > 1e-8;
   const dashReason =
     stickReason || (cooling ? `Wait ${(Math.ceil(player.cooldown * 10) / 10).toFixed(1)}s` : '');
-  const canWeb = ['falling', 'grounded'].includes(player.air.mode);
+  const canWeb = ['falling', 'grounded', 'swinging'].includes(player.air.mode);
   const webReason =
     frozen || (!canWeb ? (attached ? 'Drop first' : airLabels[player.air.mode]) : '');
   const shootReason =

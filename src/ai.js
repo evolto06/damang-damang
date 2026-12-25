@@ -9,6 +9,10 @@ export const AI_RULES = Object.freeze({
   maxDelay: 48,
   retreatTicks: 25,
   castDelay: 18,
+  // Drop from here and swing in feet first.
+  swingChance: 0.16,
+  swingRange: Object.freeze([1.7, 4.5]),
+  swingCast: 13,
   // While crossing, cast by this height at the latest to stay off the pavement.
   crossingFloor: AIR.groundY + 0.75,
   landingRoom: 1.2,
@@ -75,6 +79,18 @@ export function decideAI(ai, world) {
   if (!isAttached(me)) {
     ai.state = 'aerial_hold';
     if (ai.crossing) return { ...action, ...crossGap(ai, me, player, world.stage) };
+    if (ai.swinging) {
+      const passed = (player.x - me.x) * ai.swinging < -0.4;
+      if (passed || me.swingCooldown > 0 || me.air.blocked || !isAttached(player)) ai.swinging = 0;
+      else
+        return {
+          ...action,
+          direction: ai.swinging,
+          web:
+            me.air.mode === 'grounded' ||
+            (me.air.mode === 'falling' && me.air.ticks >= AI_RULES.swingCast),
+        };
+    }
     const away = Math.sign(me.x - player.x) || -me.forward;
     return {
       ...action,
@@ -148,6 +164,15 @@ export function decideAI(ai, world) {
     return { ...action, bite: true };
   }
   if (world.tick < ai.readyAt) return action;
+  const [nearest, furthest] = AI_RULES.swingRange;
+  if (gap > nearest && gap < furthest && world.tick >= (ai.nextSwingAt ?? 0)) {
+    ai.nextSwingAt = world.tick + AI_RULES.decisionDelay;
+    if (random(ai) < AI_RULES.swingChance) {
+      ai.swinging = toward;
+      ai.state = 'aerial_hold';
+      return { ...action, direction: toward, drop: true };
+    }
+  }
   if (gap > 0.45 && gap < 1.65 && world.tick >= (ai.nextTacticAt ?? 0)) {
     ai.nextTacticAt = world.tick + AI_RULES.decisionDelay;
     const choice = random(ai);

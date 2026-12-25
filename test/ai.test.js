@@ -110,10 +110,10 @@ test('a player reacting to visible windup can evade and punish a full AI round',
   for (let tick = 0; tick < 3600 && world.status === 'playing'; tick++) {
     const [player, opponent] = world.fighters;
     let action = { direction: 0 };
-    if (['windup', 'active'].includes(opponent.phase)) {
+    if (['windup', 'active', 'lungewindup', 'lungeactive'].includes(opponent.phase)) {
       action.direction = -1;
       if (opponent.phase === 'windup' && opponent.phaseTicks === 1) observedWindups++;
-    } else if (['recovery', 'hitstun'].includes(opponent.phase)) {
+    } else if (['recovery', 'lungerecovery', 'hitstun'].includes(opponent.phase)) {
       const gap = opponent.x - player.x - RULES.separation;
       action = {
         direction: gap > COMBAT.reach / 2 ? 1 : 0,
@@ -241,4 +241,27 @@ test('return grace still applies if the bot retrieves onto its original twin rai
   world.fighters[1].air.mode = 'attached';
   for (; world.tick < 150; world.tick++) assert.deepEqual(decideAI(ai, world), neutral);
   assert.equal(decideAI(ai, world).direction, -1);
+});
+
+test('bot reaches a player on the far twig, even one guarding the gap edge, without touching pavement', () => {
+  for (const stage of ['twin', 'terraces', 'heights'])
+    for (const side of [0, 1])
+      for (const inset of [0, 0.75, 4]) {
+        const world = createWorld(stage),
+          ai = createAI(),
+          [player, bot] = world.fighters;
+        const [near, far] = side ? [1, 0] : [0, 1];
+        const place = (fighter, index, distance) => {
+          const { walk, y } = world.stage.sticks[index];
+          fighter.x = index ? walk[0] + distance : walk[1] - distance;
+          fighter.air.y = y;
+        };
+        place(player, near, inset);
+        place(bot, far, 4);
+        for (let tick = 0; tick < 1200 && player.hp === COMBAT.maxHealth; tick++)
+          stepWorld(world, [neutral, world.hitstop ? neutral : decideAI(ai, world)]);
+        const context = JSON.stringify({ stage, side, inset });
+        assert.ok(player.hp < COMBAT.maxHealth, context);
+        assert.equal(bot.hp, COMBAT.maxHealth, context);
+      }
 });

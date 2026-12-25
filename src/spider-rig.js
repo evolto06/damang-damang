@@ -6,10 +6,9 @@ import { WEB, webPose } from './web-attack.js';
 import { AIR } from './aerial.js';
 import { RULES } from './movement.js';
 import { hangingPose } from './hanging-pose.js';
-
 import { idlePose } from './idle-pose.js';
 
-export const PLAYER_TINTS = Object.freeze(['#efc26f', '#a7d9d5']);
+export const PLAYER_TINTS = Object.freeze(['#c8702f', '#8fb3a2']);
 
 export const ATTACHMENT = Object.freeze({
   scale: BITE.scale,
@@ -67,12 +66,8 @@ function coloredGeometry(mesh) {
   const geometry = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
   geometry.applyMatrix4(mesh.matrixWorld);
   const colors = new Float32Array(geometry.attributes.position.count * 3);
-  const c = mesh.material.color;
-  for (let i = 0; i < colors.length; i += 3) {
-    colors[i] = c.r;
-    colors[i + 1] = c.g;
-    colors[i + 2] = c.b;
-  }
+  const { r, g, b } = mesh.material.color;
+  for (let i = 0; i < colors.length; i += 3) colors.set([r, g, b], i);
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.deleteAttribute('uv');
   return geometry;
@@ -222,6 +217,7 @@ export function createSpiderRig(source, index) {
       originalNormals,
       clawStart,
       clawCenter,
+      points: [],
       contact: new THREE.Vector3(),
       stance: true,
     });
@@ -242,6 +238,18 @@ export function createSpiderRig(source, index) {
     legs,
     forward,
     index,
+    skin: null,
+    // Swaps the calibration meshes for the detailed animal posed by the same joints.
+    dress(createSkin) {
+      for (const mesh of [body, abdomenMesh, ...legs.map((leg) => leg.mesh)])
+        mesh.removeFromParent();
+      mouth.traverse((node) => {
+        if (node.isMesh) node.visible = false;
+      });
+      for (const mesh of mouth.children.filter((node) => node.isMesh)) mesh.removeFromParent();
+      rig.skin = createSkin(rig);
+      rig.lastX = NaN;
+    },
     update: (x, fighter) => updateSpiderRig(rig, x, fighter),
   };
   updateSpiderRig(rig, index ? RULES.opponentX : RULES.startX);
@@ -452,6 +460,12 @@ function updateSpiderRig(rig, x, fighter) {
       points[joint].x = h.x + (points[joint].x - h.x) * ATTACHMENT.legReach;
       points[joint].z = h.z + (points[joint].z - h.z) * ATTACHMENT.legReach;
     }
+    leg.points = points;
+    leg.contact.copy(points[7]);
+    leg.stance =
+      airBlend === 0 &&
+      (braced || idle.blend === 1 || (cycle.stance && !(attacking && leg.number < 2)));
+    if (rig.skin) continue;
     const positions = leg.mesh.geometry.attributes.position,
       normals = leg.mesh.geometry.attributes.normal;
     for (let j = 0; j < 7; j++) {
@@ -493,11 +507,8 @@ function updateSpiderRig(rig, x, fighter) {
     }
     positions.needsUpdate = true;
     normals.needsUpdate = true;
-    leg.contact.copy(posedToe);
-    leg.stance =
-      airBlend === 0 &&
-      (braced || idle.blend === 1 || (cycle.stance && !(attacking && leg.number < 2)));
   }
+  rig.skin?.update(fighter);
 }
 export function inspectRig(rig) {
   rig.root.updateWorldMatrix(true, true);

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { COMBAT, createWorld, stepWorld, clearGap } from '../src/combat.js';
 import { RULES } from '../src/movement.js';
 
+const BITE_TOTAL = COMBAT.windup + COMBAT.active + COMBAT.recovery;
 const tick = (world, count, actions = [{}, {}]) => {
   for (let i = 0; i < count; i++) stepWorld(world, actions);
 };
@@ -13,23 +14,23 @@ function closeWorld(gap = 0) {
   return world;
 }
 
-test('a whiff completes 18 windup, 6 active, and 21 recovery ticks exactly', () => {
+test('a whiff completes its windup, active, and recovery ticks exactly', () => {
   const world = createWorld(),
     fighter = world.fighters[0];
   stepWorld(world, [{ bite: true }, {}]);
-  tick(world, 17);
+  tick(world, COMBAT.windup - 1);
   assert.equal(fighter.phase, 'windup');
-  assert.equal(fighter.phaseTicks, 18);
+  assert.equal(fighter.phaseTicks, COMBAT.windup);
   stepWorld(world);
   assert.equal(fighter.phase, 'active');
   assert.equal(fighter.phaseTicks, 1);
-  tick(world, 5);
+  tick(world, COMBAT.active - 1);
   assert.equal(fighter.phase, 'active');
-  assert.equal(fighter.phaseTicks, 6);
+  assert.equal(fighter.phaseTicks, COMBAT.active);
   stepWorld(world);
   assert.equal(fighter.phase, 'recovery');
-  tick(world, 20);
-  assert.equal(fighter.phaseTicks, 21);
+  tick(world, COMBAT.recovery - 1);
+  assert.equal(fighter.phaseTicks, COMBAT.recovery);
   stepWorld(world);
   assert.equal(fighter.phase, 'idle');
   assert.deepEqual(
@@ -46,9 +47,9 @@ test('contact, reach boundary, and floating tolerance are deliberate; just outsi
   ]) {
     const world = closeWorld(gap);
     stepWorld(world, [{ bite: true }, {}]);
-    tick(world, 17);
+    tick(world, COMBAT.windup - 1);
     assert.equal(world.fighters[1].hp, 100);
-    tick(world, 7);
+    tick(world, COMBAT.active + 1);
     assert.equal(world.fighters[1].hp, 100 - damage, `gap ${gap}`);
     assert.equal(world.fighters[0].attackId, 1);
   }
@@ -56,28 +57,28 @@ test('contact, reach boundary, and floating tolerance are deliberate; just outsi
 test('one bite hits once, and a missed first active tick can connect later', () => {
   const world = closeWorld(COMBAT.reach + 0.005);
   stepWorld(world, [{ bite: true }, {}]);
-  tick(world, 18);
+  tick(world, COMBAT.windup);
   assert.equal(world.fighters[1].hp, 100);
-  tick(world, 5, [{}, { direction: -1 }]);
+  tick(world, COMBAT.active - 1, [{}, { direction: -1 }]);
   assert.equal(world.fighters[1].hp, 80);
   tick(world, 30);
   assert.equal(world.fighters[1].hp, 80);
 });
-test('bite wins simultaneous dash input and locks movement through recovery', () => {
+test('bite wins simultaneous dash input and moves only by its fixed step-in through recovery', () => {
   const world = closeWorld(1),
     x = world.fighters[0].x;
-  stepWorld(world, [{ direction: 1, bite: true, dash: true }, {}]);
-  tick(world, 44, [{ direction: 1, dash: true, bite: true }, {}]);
-  assert.equal(world.fighters[0].x, x);
+  stepWorld(world, [{ bite: true, dash: true }, {}]);
+  tick(world, BITE_TOTAL - 1, [{ dash: true, bite: true }, {}]);
+  assert.ok(Math.abs(world.fighters[0].x - x - COMBAT.biteStep) < 1e-9);
   assert.equal(world.fighters[0].attackId, 1);
   assert.equal(world.fighters[0].cooldown, 0);
 });
-test('a hit cancels a later windup and provides exactly 11 stunned ticks', () => {
+test('a hit cancels a later windup and provides the exact stunned ticks', () => {
   const world = closeWorld();
   stepWorld(world, [{ bite: true }, {}]);
   tick(world, 2);
   stepWorld(world, [{}, { bite: true }]);
-  tick(world, 17);
+  tick(world, COMBAT.windup - 1);
   assert.deepEqual(
     world.fighters.map((f) => f.hp),
     [100, 80],
@@ -85,9 +86,9 @@ test('a hit cancels a later windup and provides exactly 11 stunned ticks', () =>
   assert.equal(world.fighters[1].phase, 'hitstun');
   tick(world, COMBAT.hitstop);
   assert.equal(world.fighters[1].phaseTicks, 1);
-  tick(world, 10);
+  tick(world, COMBAT.hitstun - 1);
   assert.equal(world.fighters[1].phase, 'hitstun');
-  assert.equal(world.fighters[1].phaseTicks, 11);
+  assert.equal(world.fighters[1].phaseTicks, COMBAT.hitstun);
   stepWorld(world);
   assert.equal(world.fighters[1].phase, 'idle');
   assert.equal(world.fighters[0].hp, 100);
@@ -96,7 +97,7 @@ test('same-tick bites trade without ordering bias and knock both fighters apart'
   const world = closeWorld(),
     gap = clearGap(world);
   stepWorld(world, [{ bite: true }, { bite: true }]);
-  tick(world, 20);
+  while (!world.hitstop) stepWorld(world);
   assert.equal(world.events.length, 2);
   assert.deepEqual(
     world.fighters.map((f) => f.hp),
@@ -153,8 +154,9 @@ test('player win, opponent win, and simultaneous lethal draw freeze the round on
 test('a bite can interrupt a lunge during its exposed windup', () => {
   const world = closeWorld(0.005);
   stepWorld(world, [{ bite: true }, {}]);
-  tick(world, 19);
+  tick(world, COMBAT.windup - 2);
   stepWorld(world, [{}, { dash: true, direction: -1 }]);
+  tick(world, 4);
   assert.equal(world.fighters[1].hp, 80);
   assert.equal(world.fighters[1].dashRemaining, 0);
   assert.equal(world.fighters[0].hp, 100);

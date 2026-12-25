@@ -154,8 +154,10 @@ test('a lone virtual controller drives PvP P1 and navigates the pause menu', asy
   await setPad();
   await expect(page.locator('#start-pvp')).toBeEnabled();
   await page.locator('#start-pvp').click();
+  // The menu reports the same readiness; wait for the in-match status, which means
+  // the pad was seen released after the match began.
   await expect(page.locator('#overlay [data-controller-status]')).toContainText(
-    'P1: keyboard + controller ready',
+    /P1: keyboard \+ controller ready.*Start \/ Options/,
   );
   await setPad([2]);
   await expect

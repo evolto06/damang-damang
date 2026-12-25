@@ -103,7 +103,8 @@ export function hintsFor(world, index = 0, mode = 'bot', input = 'keyboard') {
   if (!isAttached(fighter)) {
     if (fighter.air.blocked) return [hint('move', 'Clear', clearLabel(fighter, keys))];
     if (['falling', 'grounded'].includes(fighter.air.mode)) return [hint('web', 'Return')];
-    if (['swinging', 'reeling'].includes(fighter.air.mode)) return [hint('move', 'Steer')];
+    if (fighter.air.mode === 'swinging') return [hint('move', 'Swing'), hint('web', 'Let go')];
+    if (fighter.air.mode === 'reeling') return [hint('move', 'Steer')];
     return [];
   }
   if (!isAttached(opponent) || fighter.phase !== 'idle' || fighter.dashRemaining > 1e-9) return [];
@@ -124,18 +125,19 @@ const returnPrompt = (fighter, keys) =>
     falling: `Falling · Press ${keys.web} / Web to return.`,
     grounded: `Pavement hurts · Press ${keys.web} / Web to return now.`,
     deploying: 'Casting silk · Return is automatic.',
-    swinging: `Swinging · ${keys.move} steers; climbing starts automatically.`,
+    swinging: `Hold ${keys.move} to keep swinging. ${keys.web} lets go; stop steering to climb.`,
     reeling: `Climbing · ${keys.move} steers; wait for the grip.`,
     reattaching: 'Gripping the stick · Wait for your legs to attach.',
   })[fighter.air.mode];
 
 // Presentation reads the same eligibility gates as combat; it never queues input.
-export function fightFeedback(runtime) {
+export function fightFeedback(runtime, index = 0) {
   const { world, ready, paused } = runtime;
-  const [player, opponent] = world.fighters;
+  const player = world.fighters[index],
+    opponent = world.fighters[1 - index];
   const pvp = runtime.mode === 'pvp';
-  const keys = keysFor(runtime.mode, 0, runtime.inputSources?.[0]);
-  const opponentName = pvp ? 'P2' : 'Opponent';
+  const keys = keysFor(runtime.mode, index, runtime.inputSources?.[index]);
+  const opponentName = pvp ? (index ? 'P1' : 'P2') : 'Opponent';
   const lifecycle =
     world.status !== 'playing' ? 'Round over' : paused ? 'Paused' : !ready ? 'Loading' : '';
   const frozen = lifecycle || (world.hitstop > 0 ? 'Contact hold' : '');
@@ -149,13 +151,16 @@ export function fightFeedback(runtime) {
   const cooling = player.cooldown > 1e-8;
   const dashReason =
     stickReason || (cooling ? `Wait ${(Math.ceil(player.cooldown * 10) / 10).toFixed(1)}s` : '');
-  const canWeb = ['falling', 'grounded'].includes(player.air.mode);
+  const canWeb = ['falling', 'grounded', 'swinging'].includes(player.air.mode);
   const webReason =
     frozen || (!canWeb ? (attached ? 'Drop first' : airLabels[player.air.mode]) : '');
   const shootReason =
     stickReason ||
     (player.webCooldown > 0 ? `Wait ${(Math.ceil(player.webCooldown / 6) / 10).toFixed(1)}s` : '');
-  let prompt = `Close in, then ${keys.bite} bites; ${keys.shoot} shoots a stunning web.`;
+  let prompt =
+    runtime.inputSources?.[index] === 'touch'
+      ? 'Close in and tap Bite, or tap Shoot web to stun.'
+      : `Close in, then ${keys.bite} bites; ${keys.shoot} shoots a stunning web.`;
   if (world.status !== 'playing') prompt = 'Round over · Choose Fight again or press R to restart.';
   else if (paused) prompt = 'Paused · Resume with Esc or the Resume button.';
   else if (!ready) prompt = 'Preparing the spiders · Controls unlock when loading finishes.';
@@ -167,7 +172,7 @@ export function fightFeedback(runtime) {
         : `${opponentName} above · Steer ${clearLabel(player, keys)} to clear them and keep climbing.`
       : returnPrompt(player, keys);
   else if (waiting)
-    prompt = `${opponentName} returning · Movement, bite and lunge wait for their grip.`;
+    prompt = `${opponentName} returning · Reposition with ${keys.move}; attacks wait for their grip.`;
   else if (player.phase === 'webstun') prompt = 'Web stunned · Briefly trapped; wait to recover.';
   else if (player.phase === 'webwindup')
     prompt = 'Web windup · Stand tall and curl the abdomen forward.';
@@ -196,10 +201,10 @@ export function fightFeedback(runtime) {
     prompt,
     cooling,
     phases: world.fighters.map(
-      (fighter, index) =>
+      (fighter, side) =>
         lifecycle ||
         airLabels[fighter.air.mode] ||
-        (!isAttached(world.fighters[1 - index]) ? 'Return hold' : phaseLabels[fighter.phase]),
+        (!isAttached(world.fighters[1 - side]) ? 'Return hold' : phaseLabels[fighter.phase]),
     ),
     actions: {
       shoot: {
@@ -213,8 +218,6 @@ export function fightFeedback(runtime) {
     },
     movementDisabled:
       !!frozen ||
-      (attached
-        ? waiting || player.phase !== 'idle'
-        : ['grounded', 'reattaching'].includes(player.air.mode)),
+      (attached ? player.phase !== 'idle' : ['grounded', 'reattaching'].includes(player.air.mode)),
   };
 }

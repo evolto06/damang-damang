@@ -3,8 +3,13 @@ import { AIR } from './aerial.js';
 import { MAP_SCALE } from './movement.js';
 import { span, getStage } from './stage.js';
 
-// Keep the complete drop/retrieve volume between the HUD bands, including on
-// short/wide screens where fitting only the twig would hide the pavement.
+const PAVEMENT = -2.55;
+// World space kept visible below the twigs while nobody has dropped.
+const DUEL_DEPTH = 1.15;
+const MIN_HALF_SPAN = 2.5;
+
+// Keep the framed volume between the HUD bands, including on short and wide
+// screens. Callers without a focus depth get the full drop to the pavement.
 export function fitPlayCamera(
   camera,
   width,
@@ -12,19 +17,23 @@ export function fitPlayCamera(
   focus = { x: 1.7 * MAP_SCALE, halfSpan: 8.6 * MAP_SCALE },
 ) {
   const short = width > 600 && height <= 520;
-  const topBand = short ? 104 : 148;
-  const bottomBand = Math.max(short ? 94 : width <= 600 ? 174 : 132, focus.bottomBand ?? 0);
+  const topBand = short ? 84 : 116;
+  const bottomBand = Math.max(short ? 88 : width <= 600 ? 196 : 118, focus.bottomBand ?? 0);
   camera.updateMatrixWorld(true);
-  const top = new THREE.Vector3(0, AIR.stickY + (focus.topY ?? 0) + 0.2, 0).applyMatrix4(
+  const top = new THREE.Vector3(0, AIR.stickY + (focus.topY ?? 0) + 0.6, 0).applyMatrix4(
     camera.matrixWorldInverse,
   ).y;
-  const bottom = new THREE.Vector3(0, -2.55, 0).applyMatrix4(camera.matrixWorldInverse).y;
+  let bottom = new THREE.Vector3(0, focus.bottomY ?? PAVEMENT, 0).applyMatrix4(
+    camera.matrixWorldInverse,
+  ).y;
+  const floor = new THREE.Vector3(0, PAVEMENT, 0).applyMatrix4(camera.matrixWorldInverse).y;
   const aspect = width / height,
     usable = Math.max(1, height - topBand - bottomBand);
   const halfHeight = Math.max(focus.halfSpan / aspect, ((top - bottom) * height) / (2 * usable));
   const halfWidth = halfHeight * aspect;
-  // Pin the pavement to the bottom HUD band; the wider arena's extra vertical
-  // room becomes sky instead of empty space below the street.
+  // Spare height is shared, which keeps the stick near the middle of the view.
+  const spare = (2 * halfHeight * usable) / height - (top - bottom);
+  bottom = Math.max(Math.min(floor, bottom), bottom - Math.max(0, spare) * 0.3);
   const center = bottom + halfHeight * (1 - (2 * bottomBand) / height);
   const centerX = focus.x;
   camera.left = centerX - halfWidth;
@@ -43,13 +52,23 @@ export function followCameraFocus(focus, fighters, stage, deltaSeconds = 1 / 60)
   const ys = fighters.map((fighter) => fighter.air?.y ?? fighter.fighter?.air?.y ?? fighter.y ?? 0);
   const highest = Math.max(...ys);
   focus.topY = Math.max(highest, ...getStage(stage).sticks.map((stick) => stick.y));
+  // Move in close for a duel, and open down to the pavement when someone drops.
+  const airborne = fighters.some(
+    (fighter) => (fighter.air ?? fighter.fighter?.air)?.mode !== 'attached' && fighter.air,
+  );
+  const lowest = Math.min(...ys, ...getStage(stage).sticks.map((stick) => stick.y));
+  const targetBottom = airborne ? PAVEMENT : Math.max(PAVEMENT, lowest + AIR.stickY - DUEL_DEPTH);
+  const step = Math.max(0, Math.min(0.1, deltaSeconds));
+  focus.bottomY ??= targetBottom;
+  focus.bottomY += (targetBottom - focus.bottomY) * (1 - Math.exp(-(airborne ? 7 : 2.5) * step));
+  focus.bottomY = Math.max(PAVEMENT, Math.min(focus.bottomY, Math.min(...ys) + AIR.stickY - 1));
   const midpoint = (Math.min(...xs) + Math.max(...xs)) / 2;
   const targetSpan = Math.min(
     (high - low) / 2 + 1.8,
-    Math.max(4.2, (Math.max(...xs) - Math.min(...xs)) / 2 + 1.8),
+    Math.max(MIN_HALF_SPAN, (Math.max(...xs) - Math.min(...xs)) / 2 + 1.5),
   );
   const targetX = Math.max(low, Math.min(high, midpoint));
-  const blend = 1 - Math.exp(-5 * Math.max(0, Math.min(0.1, deltaSeconds)));
+  const blend = 1 - Math.exp(-7 * step);
   focus.x += (targetX - focus.x) * blend;
   // Widen immediately enough to keep both spiders visible during a lunge.
   focus.halfSpan = Math.max(

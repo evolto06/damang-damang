@@ -6,36 +6,51 @@ import {
   span,
   twigAt,
   sameStick,
+  stickAt,
   stickHeight,
   silkTarget,
 } from './stage.js';
 
 const STICK_LIFT = 1.3;
 export const AIR = Object.freeze({
-  gravity: 8,
-  terminalSpeed: 6.5,
+  gravity: 16,
+  terminalSpeed: 9.5,
   groundY: -3.4396 - STICK_LIFT,
   stickY: 1.4 + STICK_LIFT,
   stickRadius: 0.075,
   leftRadius: 0.066,
   stickLeft: -6.7 * MAP_SCALE,
   stickRight: 7.7 * MAP_SCALE,
-  deployTicks: 6,
-  swingTicks: 120,
-  swingMinTicks: 30,
-  reattachTicks: 18,
-  reelSpeed: 2.6,
-  reelSteer: 5,
-  reelEngageVy: 1.0,
-  reelRampTicks: 10,
+  deployTicks: 4,
+  // Steering keeps a swing alive this long; letting go of it calls the winch.
+  swingTicks: 210,
+  swingMinTicks: 12,
+  reattachTicks: 8,
+  strandedTicks: 90,
+  reelSpeed: 5.2,
+  reelSteer: 11,
+  reelEngageVy: 1.4,
+  reelRampTicks: 6,
   corridor: 4.2 * MAP_SCALE,
   clearance: 0.4,
   tailSpacing: 0.4,
-  pump: 7,
-  fallSteer: 5,
-  swingDrag: 0.06,
-  maxSwingSpeed: 6.5,
-  swingGravity: 16,
+  pump: 14,
+  fallSteer: 8,
+  swingDrag: 0.05,
+  maxSwingSpeed: 10,
+  maxDriftSpeed: 8,
+  // Ticks before a fresh line may be let go, and the kick that release adds.
+  releaseTicks: 4,
+  flingBoost: 1.12,
+  // How far ahead of a moving spider the line is thrown.
+  leadTime: 0.17,
+  // While steering, the line stays slack until it is long enough for a real arc.
+  minSwingRope: 1.35,
+  leadSteer: 0.6,
+  maxLead: 1.5,
+  swingGravity: 28,
+  // Share of the fall that a steered catch turns into swing instead of losing.
+  catchRedirect: 0.5,
   outlet: [-0.119999997, 0.716559473, -3.220000029],
 });
 const DT = 1 / 60;
@@ -84,6 +99,11 @@ export const createAir = (y = 0) => ({
   startX: 0,
   startY: 0,
   blocked: false,
+  strandedTicks: 0,
+  strandedX: 0,
+  tightGrip: false,
+  flung: false,
+  lead: 0,
   clearDirection: 0,
   reelRamp: 1,
   exitVx: 0,
@@ -115,6 +135,7 @@ export function releaseStick(fighter) {
   air.ticks = 0;
   air.animationTicks = 0;
   air.retrievalTicks = 0;
+  air.flung = false;
   air.releaseY = air.y;
   air.targetY = air.y;
   air.groundTicks = 0;
@@ -138,7 +159,9 @@ export function landingSeparation(fighter, other) {
     AIR.tailSpacing * (Number(fighter.forward === side) + Number(other.forward === -side))
   );
 }
-const ceiling = (other) => (other.air?.y ?? 0) - AIR.clearance;
+// Only a fighter holding or gripping a twig is solid; in the air they pass.
+const isSolid = (other) => isAttached(other) || other.air.mode === 'reattaching';
+const ceiling = (other) => (isSolid(other) ? (other.air?.y ?? 0) - AIR.clearance : Infinity);
 const underOpponent = (fighter, other) =>
   sameStick(fighter.x, other.x, fighter.stage) &&
   Math.abs(fighter.x - other.x) < landingSeparation(fighter, other) - 1e-9;
@@ -251,6 +274,125 @@ function advancePendulum(fighter, other, index, offset, direction) {
   air.vx = speed * Math.cos(angle);
   air.vy = speed * Math.sin(angle);
 }
+// A taut line cancels all speed along the rope, so a straight fall would stop
+// dead. Steering through the catch bends part of that lost fall into the arc.
+// The result never exceeds the speed the spider arrived with.
+function catchSwing(fighter, offset, direction) {
+  const air = fighter.air;
+  const angle = Math.atan2(fighter.x + offset[0] - air.anchorX, air.anchorY - (air.y + offset[1]));
+  const speed = Math.hypot(air.vx, air.vy);
+  const tangent = air.vx * Math.cos(angle) + air.vy * Math.sin(angle);
+  const lost = Math.sqrt(Math.max(0, speed * speed - tangent * tangent));
+  const swing = clamp(tangent + direction * lost * AIR.catchRedirect, -speed, speed);
+  air.vx = swing * Math.cos(angle);
+  air.vy = swing * Math.sin(angle);
+}
+const lineLength = ({ x, air }, offset) =>
+  Math.hypot(x + offset[0] - air.anchorX, air.y + offset[1] - air.anchorY);
+// Letting go keeps every bit of the arc's speed. The spider flies until it falls,
+// casts again to chain the next swing, or carries up into a twig and grabs it.
+function fling(fighter) {
+  const air = fighter.air;
+  const speed = Math.hypot(air.vx, air.vy) || 1;
+  const boost = Math.min(AIR.flingBoost, AIR.maxSwingSpeed / speed);
+  Object.assign(air, {
+    mode: 'falling',
+    flung: true,
+    ticks: 0,
+    animationTicks: 0,
+    retrievalTicks: 0,
+    releaseY: Math.max(air.y, air.targetY),
+    vx: air.vx * boost,
+    vy: air.vy * boost,
+  });
+}
+// Throw the line ahead of the motion, so it pulls through a full arc.
+function castLead(fighter, direction, height) {
+  const ahead = fighter.air.vx * AIR.leadTime + direction * AIR.leadSteer;
+  const limit = Math.min(AIR.maxLead, height * 0.85);
+  return clamp(ahead, -limit, limit);
+}
+// Where the grip would finish, kept on the rail whose silk supports the spider;
+// crossing to another height requires a fresh cast.
+function gripPoint(fighter, other, index) {
+  const glide = fighter.x + fighter.air.vx * AIR.reattachTicks * DT;
+  const landing = clampToStick(legalX(fighter, other, index, glide), fighter.x, fighter.stage);
+  return stickHeight(landing, fighter.stage) === fighter.air.targetY
+    ? landing
+    : clampToStick(fighter.x, fighter.x, fighter.stage);
+}
+// A winch must resolve the top somehow; a swing or fling only grabs a twig that
+// is really there, with room, and otherwise carries on through.
+function canGrab(fighter, other, index, direction) {
+  const { air, stage } = fighter;
+  if (air.mode === 'reeling') return true;
+  // Steering means keep flying; easing off reaches for the twig.
+  if (direction) return false;
+  if (air.vy < -2 || stickHeight(fighter.x, stage) !== air.targetY) return false;
+  const [low, high] = stickAt(fighter.x, stage);
+  if (fighter.x < low || fighter.x > high) return false;
+  const landing = gripPoint(fighter, other, index);
+  return (
+    !sameStick(landing, other.x, stage) || Math.abs(landing - other.x) >= RULES.separation - 1e-9
+  );
+}
+// A flung spider arrives without a line; give the grip a short one overhead.
+function grabTwig(fighter, offset) {
+  const air = fighter.air;
+  air.flung = false;
+  air.anchorX = clampToTwig(fighter.x + offset[0], fighter.x, fighter.stage);
+  air.anchorZ = offset[2];
+  air.anchorY = stickSurfaceY(air.anchorX, air.anchorZ, fighter.stage, air.targetY);
+  return 'reeling';
+}
+// Hold at the top while there is nowhere to grip. An opponent can leave no way
+// back, so without progress the line gives way and the player can cast again.
+function strand(fighter, reason, clearDirection) {
+  const air = fighter.air;
+  // Measure from the furthest point reached, so reversing a fast swing counts but
+  // jittering against an opponent does not.
+  const start = air.strandedTicks ? air.strandedX : fighter.x;
+  const progress = (fighter.x - start) * clearDirection;
+  // Drifting off a crowded twig end only leads into the gap, so it never counts.
+  const returning = reason === 'height' && progress > 0.3;
+  Object.assign(air, {
+    blocked: true,
+    blockReason: reason,
+    clearDirection,
+    strandedTicks: returning ? 0 : air.strandedTicks + 1,
+    strandedX: returning || progress < 0 ? fighter.x : start,
+  });
+  if (air.strandedTicks < AIR.strandedTicks) return;
+  Object.assign(air, {
+    mode: 'falling',
+    ticks: 0,
+    animationTicks: 0,
+    retrievalTicks: 0,
+    strandedTicks: 0,
+    releaseY: air.y,
+    vy: 0,
+    blocked: false,
+    blockReason: null,
+    clearDirection: 0,
+  });
+}
+// The way out from beneath an opponent: the nearer side, unless the twig ends
+// before there is room to land there.
+function openSide(fighter, other, index) {
+  const away = Math.sign(fighter.x - other.x) || -fighter.forward;
+  const room = landingSeparation(fighter, other);
+  const [low, high] = legalBounds(fighter, other, index);
+  const [twigLow, twigHigh] = stickAt(other.x, fighter.stage);
+  const fits = (side, from, to) => {
+    const x = other.x + side * room;
+    return x >= from - 1e-9 && x <= to + 1e-9;
+  };
+  return (
+    [away, -away].find((side) => fits(side, twigLow, twigHigh) && fits(side, low, high)) ??
+    [away, -away].find((side) => fits(side, low, high)) ??
+    0
+  );
+}
 export function advanceAerial(fighter, other, index, action) {
   const air = fighter.air;
   if (isAttached(fighter)) return false;
@@ -262,17 +404,21 @@ export function advanceAerial(fighter, other, index, action) {
   fighter.cooldown = Math.max(0, fighter.cooldown - DT);
   const offset = outletOffset(fighter);
   const direction = Number.isFinite(action.direction) ? Math.sign(action.direction) : 0;
-  if (action.web && ['falling', 'grounded'].includes(air.mode)) {
+  if (action.web && air.mode === 'swinging' && air.ticks >= AIR.releaseTicks) fling(fighter);
+  else if (action.web && ['falling', 'grounded'].includes(air.mode)) {
     const target = silkTarget(fighter.x + offset[0], air.y + offset[1], fighter.stage);
     if (!target) return true;
     air.mode = 'deploying';
     air.ticks = 0;
     air.retrievalTicks = 0;
+    air.strandedTicks = 0;
     // Silk is fired from the spinneret at the moment of the cast, so the anchor
-    // sits above the current position rather than the earlier drop point. A
+    // follows the current position rather than the earlier drop point. A
     // moving spider otherwise attaches to a rope angled behind it, which turns
     // most of its forward speed into radial tension and kills the swing.
-    air.anchorX = clamp(fighter.x + offset[0], ...target.body);
+    air.lead = castLead(fighter, direction, target.y - air.y);
+    air.flung = false;
+    air.anchorX = clamp(fighter.x + offset[0] + air.lead, ...target.body);
     air.targetY = target.y;
     air.anchorZ = offset[2];
     air.anchorY = stickSurfaceY(air.anchorX, air.anchorZ, fighter.stage, air.targetY);
@@ -281,7 +427,7 @@ export function advanceAerial(fighter, other, index, action) {
   if (air.mode === 'deploying') {
     const target = silkTarget(fighter.x + offset[0], air.y + offset[1], fighter.stage);
     if (target) {
-      air.anchorX = clamp(fighter.x + offset[0], ...target.body);
+      air.anchorX = clamp(fighter.x + offset[0] + air.lead, ...target.body);
       air.targetY = target.y;
     }
     air.anchorY = stickSurfaceY(air.anchorX, air.anchorZ, fighter.stage, air.targetY);
@@ -297,7 +443,8 @@ export function advanceAerial(fighter, other, index, action) {
   if (air.mode === 'reattaching') {
     const t = Math.min(1, air.ticks / AIR.reattachTicks);
     const fall = (1 - t) * (1 - t);
-    fighter.x = legalX(fighter, other, index, air.startX + (air.landingX - air.startX) * t);
+    const x = air.startX + (air.landingX - air.startX) * t;
+    fighter.x = air.tightGrip ? x : legalX(fighter, other, index, x);
     // Quadratic fall matches the reel's vertical speed on the first grip tick,
     // so the winch decelerates into the twig instead of stopping dead.
     air.y = air.targetY + (air.startY - air.targetY) * fall;
@@ -315,12 +462,17 @@ export function advanceAerial(fighter, other, index, action) {
     return true;
   }
   // The completed cast attaches before physics so the swing continues on this
-  // tick with its falling momentum fully intact.
-  if (air.mode === 'deploying' && air.ticks >= AIR.deployTicks) {
+  // tick with the momentum the taut line leaves it.
+  if (
+    air.mode === 'deploying' &&
+    air.ticks >= AIR.deployTicks &&
+    (!direction || air.y <= AIR.groundY || lineLength(fighter, offset) >= AIR.minSwingRope)
+  ) {
     air.ropeLength = Math.hypot(
       fighter.x + offset[0] - air.anchorX,
       air.y + offset[1] - air.anchorY,
     );
+    catchSwing(fighter, offset, direction);
     air.mode = 'swinging';
     air.ticks = 0;
     air.reelRamp = 0;
@@ -332,8 +484,8 @@ export function advanceAerial(fighter, other, index, action) {
   } else {
     air.vx = clamp(
       (air.vx + direction * AIR.fallSteer * DT) * Math.exp(-0.12 * DT),
-      -AIR.maxSwingSpeed,
-      AIR.maxSwingSpeed,
+      -Math.max(AIR.maxDriftSpeed, Math.abs(air.vx)),
+      Math.max(AIR.maxDriftSpeed, Math.abs(air.vx)),
     );
     air.vy = Math.max(-AIR.terminalSpeed, air.vy - AIR.gravity * DT);
     const x = fighter.x + air.vx * DT;
@@ -348,14 +500,15 @@ export function advanceAerial(fighter, other, index, action) {
       }
     }
   }
-  // The powered climb engages once the arc has had time to develop and stops
+  // Holding a direction swings for as long as the player likes. Otherwise the
+  // powered climb engages once the arc has had time to develop and stops
   // fighting downward momentum: switch on the upswing, or after a motionless
   // hang, or at the swing limit. The winch then eases in over a few ticks.
   if (air.mode === 'swinging') {
     const speed = Math.hypot(air.vx, air.vy);
     if (
       air.ticks >= AIR.swingTicks ||
-      (air.ticks >= AIR.swingMinTicks && (air.vy >= AIR.reelEngageVy || speed < 0.4))
+      (!direction && air.ticks >= AIR.swingMinTicks && (air.vy >= AIR.reelEngageVy || speed < 0.4))
     ) {
       air.mode = 'reeling';
       air.ticks = 0;
@@ -363,13 +516,24 @@ export function advanceAerial(fighter, other, index, action) {
       // no vertical velocity step; it then eases on to the full reel speed.
       air.reelRamp = smoothInverse(clamp(Math.max(0, air.vy) / AIR.reelSpeed, 0, 1));
     }
-  } else if (air.mode === 'reeling' && air.y >= air.targetY - 0.28) {
+  }
+  const arriving =
+    air.mode === 'reeling' || (air.mode === 'swinging' && air.ticks > 8) || air.flung;
+  if (arriving && air.y >= air.targetY - 0.28 && canGrab(fighter, other, index, direction)) {
+    air.mode = air.mode === 'falling' ? grabTwig(fighter, offset) : air.mode;
+    // A low anchor cannot hoist a spider onto a higher twig. Keep steering
+    // available instead of interpolating a long jump back across the gap.
     if (stickHeight(fighter.x, fighter.stage) !== air.targetY) {
-      // A low anchor cannot hoist a spider onto a higher twig. Keep steering
-      // available instead of interpolating a long jump back across the gap.
-      air.blocked = true;
-      air.blockReason = 'height';
-      air.clearDirection = Math.sign(air.anchorX - fighter.x);
+      strand(fighter, 'height', Math.sign(air.anchorX - fighter.x));
+      return true;
+    }
+    // Finish the grip where the swing and steering actually left the spider,
+    // letting a little lateral momentum glide out, instead of dragging it back
+    // to the cast point during the grip.
+    const landing = gripPoint(fighter, other, index);
+    const onSameTwig = sameStick(landing, other.x, fighter.stage);
+    if (onSameTwig && Math.abs(landing - other.x) < RULES.separation - 1e-9) {
+      strand(fighter, 'crowded', Math.sign(fighter.x - other.x) || -fighter.forward);
       return true;
     }
     air.mode = 'reattaching';
@@ -377,32 +541,10 @@ export function advanceAerial(fighter, other, index, action) {
     air.startX = fighter.x;
     air.startY = air.y;
     air.exitVx = air.vx;
-    // Finish the grip where the swing and steering actually left the spider,
-    // letting a little lateral momentum glide out, instead of dragging it back
-    // to the cast point during the last 18 ticks.
-    air.landingX = clampToStick(
-      legalX(fighter, other, index, fighter.x + air.vx * AIR.reattachTicks * DT),
-      fighter.x,
-      fighter.stage,
-    );
-    // A late drift can end over another rail. Keep the grip on the rail whose
-    // silk supports us; crossing to another height requires a fresh cast.
-    if (stickHeight(air.landingX, fighter.stage) !== air.targetY)
-      air.landingX = clampToStick(fighter.x, fighter.x, fighter.stage);
+    air.landingX = landing;
+    // At a twig end only body spacing may be left; tails then briefly overlap.
+    air.tightGrip = Math.abs(legalX(fighter, other, index, landing) - landing) > 1e-9;
   }
-  if (air.blocked) {
-    const [low, high] = legalBounds(fighter, other, index);
-    const away = Math.sign(fighter.x - other.x) || -fighter.forward;
-    air.clearDirection =
-      away < 0 && fighter.x > low + 0.02
-        ? -1
-        : away > 0 && fighter.x < high - 0.02
-          ? 1
-          : fighter.x > low + 0.02
-            ? -1
-            : fighter.x < high - 0.02
-              ? 1
-              : 0;
-  }
+  if (air.blocked) air.clearDirection = openSide(fighter, other, index);
   return true;
 }

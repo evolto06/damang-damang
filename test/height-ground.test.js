@@ -104,7 +104,7 @@ test('height crossing sweep returns to the selected twig in both directions with
   let changedHeight = 0;
   for (const direction of [-1, 1])
     for (const start of [0.75, 1.2, 2.0])
-      for (const castAt of [35, 50, 65]) {
+      for (const castAt of [25, 35, 45]) {
         const world = createWorld('heights'),
           [fighter, other] = world.fighters;
         position(fighter, -direction * start, world.stage);
@@ -119,7 +119,8 @@ test('height crossing sweep returns to the selected twig in both directions with
           stepWorld(world, [{ direction: steer, web: tick === castAt }, {}]);
           assert.ok(Number.isFinite(fighter.x + fighter.air.y));
           assert.ok(fighter.air.y >= AIR.groundY - 1e-9);
-          if (lastMode === 'reattaching') assert.ok(Math.abs(fighter.air.y - lastY) < 0.05);
+          if (lastMode === 'reattaching')
+            assert.ok(Math.abs(fighter.air.y - lastY) <= AIR.reelSpeed / 60);
           lastY = fighter.air.y;
           lastMode = fighter.air.mode;
         }
@@ -160,6 +161,7 @@ test('height camera frames upper twigs and pavement between HUD bands on desktop
   ]) {
     const world = createWorld('heights'),
       focus = { x: 0, halfSpan: 4.2 };
+    Object.assign(world.fighters[0].air, { mode: 'grounded', y: AIR.groundY });
     followCameraFocus(focus, world.fighters, world.stage);
     assert.equal(focus.topY, 0.9);
     const camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 100);
@@ -305,4 +307,31 @@ test('camera reserves the measured shared touch panels without hiding the upper 
   const floor = new THREE.Vector3(0, -2.55, 0).project(camera);
   assert.ok(((1 - top.y) * height) / 2 >= bands.topBand - 1e-8);
   assert.ok(((1 - floor.y) * height) / 2 <= height - bands.bottomBand + 1e-8);
+});
+
+test('silk caught at the wrong height gives way when the opponent blocks the route back', () => {
+  const world = createWorld('heights'),
+    [fighter, other] = world.fighters;
+  other.x = -0.75;
+  other.air.y = -0.9;
+  fighter.x = -4;
+  releaseStick(fighter);
+  Object.assign(fighter.air, {
+    mode: 'reeling',
+    y: 0.7,
+    targetY: 0.9,
+    anchorX: 0.6,
+    anchorY: 0.83,
+    landingX: -0.4,
+  });
+  let released = false;
+  for (let tick = 0; tick < 600 && !isAttached(fighter); tick++) {
+    released ||= fighter.air.mode === 'falling';
+    stepWorld(world, [
+      { web: fighter.air.mode === 'falling' && fighter.air.y < -1.5, direction: released ? 0 : 1 },
+      {},
+    ]);
+  }
+  assert.ok(released);
+  assert.equal(fighter.air.y, -0.9);
 });

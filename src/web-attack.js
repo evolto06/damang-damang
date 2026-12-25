@@ -2,12 +2,13 @@ import { BITE } from './bite-profile.js';
 import { AIR, isAttached } from './aerial.js';
 
 export const WEB = Object.freeze({
-  windup: 20,
+  windup: 14,
+  curlDelay: 4,
   release: 2,
-  recovery: 10,
+  recovery: 8,
   stun: 40,
-  cooldown: 150,
-  speed: 8,
+  cooldown: 120,
+  speed: 11,
   lifetime: 90,
   range: 3,
   radius: 0.045,
@@ -25,7 +26,7 @@ export function webPose(phase, ticks = 0) {
     curl = 0;
   if (phase === 'webwindup') {
     stand = smooth((ticks + 1) / WEB.windup);
-    curl = smooth((ticks + 1 - 7) / (WEB.windup - 7));
+    curl = smooth((ticks + 1 - WEB.curlDelay) / (WEB.windup - WEB.curlDelay));
   }
   if (phase === 'webrelease') stand = curl = 1;
   if (phase === 'webrecovery') stand = curl = 1 - smooth((ticks + 1) / WEB.recovery);

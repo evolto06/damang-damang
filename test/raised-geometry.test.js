@@ -37,7 +37,7 @@ test('raised twigs, grip feet, upright roll and visible spinnerets share the sim
     rig.update(fighter.x, fighter);
     scene.updateMatrixWorld(true);
     assert.ok(
-      Math.abs(rig.inverted.rotation.z - lastRoll) <= 0.27,
+      Math.abs(rig.inverted.rotation.z - lastRoll) <= 0.4,
       'flip has no instantaneous jump',
     );
     lastRoll = rig.inverted.rotation.z;
@@ -62,6 +62,7 @@ test('raised arena camera keeps the high twig and pavement between HUD bands on 
   camera.position.set(0, 0.15, 18);
   camera.lookAt(0, 0.4, 0);
   const focus = { x: 0, halfSpan: 8 };
+  Object.assign(world.fighters[0].air, { mode: 'grounded', y: AIR.groundY });
   followCameraFocus(focus, world.fighters, world.stage);
   for (const [width, height] of [
     [1366, 768],

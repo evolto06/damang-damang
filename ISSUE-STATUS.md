@@ -5,7 +5,7 @@ as the priority. Work started from `cc33a60`, which already contained many revie
 fixes. This document records code coverage; it does not close GitHub issues or
 claim subjective playtest approval.
 
-Integration of PR #17 with current main: 141 unit tests pass. The combined Chromium suite is configured but has not been executed here; the PR's earlier 122-unit/22-browser results apply to its original branch only. Physical device and live deployment checks remain pending.
+The unit suite and all 24 browser checks pass locally (Chrome, software rendering). Tuning values below that differ from MECHANICS.md are historical; MECHANICS.md is current. Physical device and live deployment checks remain pending.
 
 | Issue | Implementation | Evidence / remaining acceptance |
 | --- | --- | --- |

@@ -7,7 +7,7 @@ import { createSpiderRig, inspectRig } from '../src/spider-rig.js';
 import { AIR, silkEndpoints } from '../src/aerial.js';
 import { RULES } from '../src/movement.js';
 import { createWorld, stepWorld } from '../src/combat.js';
-import { createSilkLine } from '../src/silk.js';
+import { silkSpan } from '../src/silk.js';
 import { createHeldStick } from '../src/scene.js';
 
 const file = await readFile(new URL('../public/models/spider.glb', import.meta.url));
@@ -26,27 +26,22 @@ test('hanging and climbing articulate at rest, remain deterministic, and pivot o
       mode: 'swinging',
       y: -1.8,
       ticks: 24,
-      animationTicks: 70,
-      vx: forward * 3,
+      animationTicks: 49,
+      vx: forward * AIR.maxSwingSpeed * 0.46,
       anchorY: -0.07,
     });
     const parent = new THREE.Group(),
       rig = createSpiderRig(source, 0),
-      fresh = createSpiderRig(source, 0),
-      silk = createSilkLine(parent);
+      fresh = createSpiderRig(source, 0);
     parent.add(rig.root);
     const sample = () => {
       const before = JSON.stringify(fighter);
       rig.update(fighter.x, fighter);
-      silk.update(rig, fighter);
+      const span = silkSpan(rig, fighter, parent);
       assert.equal(JSON.stringify(fighter), before, 'rendering does not mutate simulation');
       const expected = new THREE.Vector3(...silkEndpoints(fighter).origin);
       assert.ok(rig.spinneret.getWorldPosition(new THREE.Vector3()).distanceTo(expected) < 1e-9);
-      assert.ok(
-        new THREE.Vector3()
-          .fromBufferAttribute(silk.line.geometry.attributes.position, 0)
-          .distanceTo(expected) < 1e-6,
-      );
+      assert.ok(span.start.distanceTo(expected) < 1e-6);
       return {
         feet: feet(rig),
         pitch: rig.inverted.rotation.x,
@@ -151,14 +146,14 @@ test('casting silk rolls the fallen spider back into the inverted return pose', 
     fighter = world.fighters[0],
     rig = createSpiderRig(source, 0);
   stepWorld(world, [{ drop: true }, {}]);
-  for (let tick = 0; tick < 40; tick++) stepWorld(world);
+  for (let tick = 0; tick < 25; tick++) stepWorld(world);
   rig.update(fighter.x, fighter);
   assert.equal(rig.inverted.rotation.z, 0);
   stepWorld(world, [{ web: true }, {}]);
   rig.update(fighter.x, fighter);
-  assert.ok(rig.inverted.rotation.z > 0 && rig.inverted.rotation.z < 0.1);
+  assert.ok(rig.inverted.rotation.z > 0 && rig.inverted.rotation.z < 0.15);
   let previous = rig.inverted.rotation.z;
-  for (let tick = 0; tick < 18; tick++) {
+  for (let tick = 0; tick < 12; tick++) {
     stepWorld(world);
     rig.update(fighter.x, fighter);
     assert.ok(rig.inverted.rotation.z >= previous - 1e-9);

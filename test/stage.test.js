@@ -92,12 +92,13 @@ test('bot autonomously crosses either twin gap direction, retrieves and resumes 
   }
 });
 
-test('nonlethal bites in either heading detach only after hitstop, with outward momentum; trades detach both', () => {
+test('bites on a staggered fighter detach only after hitstop, with outward momentum; trades detach both', () => {
   for (const direction of [-1, 1]) {
     for (const trade of [false, true]) {
       const world = createWorld();
       world.fighters[0].x = (-direction * RULES.separation) / 2;
       world.fighters[1].x = (direction * RULES.separation) / 2;
+      for (const fighter of world.fighters) fighter.staggeredUntil = 999;
       for (let i = 0; i < 30 && !world.hitstop; i++)
         stepWorld(world, [{ bite: i === 0 }, { bite: trade && i === 0 }]);
       assert.equal(world.hitstop, COMBAT.hitstop);

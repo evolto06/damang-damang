@@ -8,12 +8,12 @@ export const RULES = Object.freeze({
   opponentX: BASE_START * MAP_SCALE,
   startX: -BASE_START * MAP_SCALE,
   separation: BITE.separation,
-  speed: 2.5,
-  acceleration: 18,
-  braking: 25,
-  dashSpeed: 8,
+  speed: 3.4,
+  acceleration: 45,
+  braking: 60,
+  dashSpeed: 9.5,
   dashDuration: 0.14,
-  dashCooldown: 0.9,
+  dashCooldown: 0.75,
 });
 
 const approach = (value, target, amount) =>
@@ -31,16 +31,13 @@ export function createMover(x, forward) {
   };
 }
 
-export function moveFighter(fighter, action, delta, available) {
+// `control` scales walking speed: attacks slow a fighter without rooting them.
+export function moveFighter(fighter, action, delta, control = 1) {
   fighter.cooldown = Math.max(0, fighter.cooldown - delta);
-  if (!available) {
-    fighter.velocity = 0;
-    fighter.dashRemaining = 0;
-    return;
-  }
-  const direction = Math.sign(action.direction || 0);
-  if (action.dash && fighter.cooldown <= 1e-8 && fighter.dashRemaining <= 0) {
-    fighter.dashDirection = direction || fighter.forward;
+  const direction = control ? Math.sign(action.direction || 0) * control : 0;
+  if (!control) fighter.dashRemaining = 0;
+  if (control && action.dash && fighter.cooldown <= 1e-8 && fighter.dashRemaining <= 0) {
+    fighter.dashDirection = Math.sign(direction) || fighter.forward;
     fighter.dashRemaining = RULES.dashDuration;
     fighter.cooldown = RULES.dashCooldown;
   }

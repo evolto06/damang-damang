@@ -24,6 +24,7 @@ test('real timestamped approach/drop/D/C crosses beneath AI and lands opposite a
     queueDirection(runtime, 0, 1, 1);
     queueAction(runtime, 0, 'drop', 1417);
     queueAction(runtime, 0, 'web', 2084);
+    queueDirection(runtime, 0, 0, 2750);
     let crossed = false,
       blocked = false,
       gripped = false,
@@ -71,11 +72,13 @@ test('a short fall cast under an adjacent opponent steers clear and grips on the
     player = world.fighters[0],
     other = world.fighters[1];
   player.x = other.x - RULES.separation;
+  // This checks the way round, not the strike that would clear it.
+  player.swingCooldown = 999;
   stepWorld(world, [{ drop: true }, {}]);
   for (let i = 0; i < 20; i++) stepWorld(world);
   let crossed = false;
   for (let i = 0; i < 300 && player.air.mode !== 'attached'; i++) {
-    stepWorld(world, [{ web: i === 0, direction: 1 }, {}]);
+    stepWorld(world, [{ web: i === 0, direction: player.x > other.x + 1 ? 0 : 1 }, {}]);
     if (player.air.mode !== 'attached' && player.x > other.x) crossed = true;
   }
   assert.ok(crossed, 'the swing/reel carries the spider past the opponent');

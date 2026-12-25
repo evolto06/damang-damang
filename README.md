@@ -1,6 +1,6 @@
 # Damang Damang
 
-A local browser fighting game inspired by spider fighting on twigs in the Philippines. Bite, dodge, and use silk to return to the arena in a barangay street scene.
+A local browser fighting game inspired by spider fighting on twigs in the Philippines. Bite, dodge, and swing on silk under a bare bulb at a backyard derby.
 
 ## Play locally
 
@@ -28,7 +28,7 @@ Open the URL printed by Vite. Choose **Bot Match** or local **PvP** after loadin
 
 Touch buttons control P1; enable Two-player touch for separate P1/P2 controls in landscape. Keyboard and controllers remain available alongside touch. Controller bindings follow physical button positions; printed PlayStation and Switch labels differ. Press and release a controller button to connect it. The first recognized controller takes P1 and the next takes P2. Release held controller buttons after starting, resuming, or restarting before playing.
 
-Move close enough to bite, or shoot a web to briefly stun the opponent. Drop or retreat to evade; while falling or grounded, cast silk and steer to swing back. Choose one stick, twin sticks, Terraces (0 and +1.25), or the retained Stepped sticks (-0.9 and +0.9). Matches are first to two round wins; draws award no point and replay. A round ends at zero health or after 60 seconds; higher health wins at timeout. Landing deals 10 damage, then each grounded second deals 5 more. Lunges have a 10-tick windup, a 9-tick moving 30-damage strike that evades webs, and 20 ticks of recovery. An action pressed slightly early fires as soon as it is legal, and holding a direction while silk catches swings you harder. Cast silk to recover; your opponent can reposition meanwhile, but attacks wait until you grip. The pause dialog contains complete controls, a button-hint switch, sound mute, and a way to change mode or arena. Sounds are synthesized in the browser after your first interaction. Optional coaching teaches movement, web shots, and bites, and can be skipped. Controller D-pad navigates menus, left/right adjusts choices, bottom face confirms, and right face goes back.
+Move close enough to bite, or shoot a web to briefly stun the opponent. Drop or retreat to evade; while falling or grounded, cast silk and steer to swing back. Choose one stick, twin sticks, Terraces (0 and +1.25), or the retained Stepped sticks (-0.9 and +0.9). Matches are first to two round wins; draws award no point and replay. A round ends at zero health or after 60 seconds; higher health wins at timeout. Landing deals 10 damage, then each grounded second deals 5 more. Lunges have a 10-tick windup, a 9-tick moving 30-damage strike that evades webs, and 20 ticks of recovery. An action pressed slightly early fires as soon as it is legal, and holding a direction while silk catches swings you harder. Cast silk to swing: hold a direction to keep going, press web again to let go and chain another line, and hit at speed to knock an opponent off for 15 damage. Ease off to climb back; your opponent can reposition meanwhile, but attacks wait until you grip. The pause dialog contains complete controls, a button-hint switch, sound mute, and a way to change mode or arena. Sounds are synthesized in the browser after your first interaction. Optional coaching teaches movement, web shots, and bites, and can be skipped. Controller D-pad navigates menus, left/right adjusts choices, bottom face confirms, and right face goes back.
 
 ## Build and checks
 
@@ -47,6 +47,6 @@ See [MECHANICS.md](MECHANICS.md) for simulation rules, [ISSUE-STATUS.md](ISSUE-S
 
 ## Assets and credits
 
-The low-poly spider was created procedurally in Blender for this project. Its editable source is `assets/source/spider_anatomy_lowpoly.blend`; `scripts/export_spider.py` prepares the browser model at `public/models/spider.glb` without saving over the source. The street, twig, holder, and props are procedural scene geometry.
+The low-poly spider was created procedurally in Blender for this project. Its editable source is `assets/source/spider_anatomy_lowpoly.blend`; `scripts/export_spider.py` prepares the browser model at `public/models/spider.glb` without saving over the source. The visible spiders, silk, wall, floor, and props are procedural geometry and shaders built at load time; the supplied model still defines joints, reach, and bite contact.
 
 The bite pose takes motion reference from [Vibi's “Spider Attack Animation1”](https://www.youtube.com/watch?v=vBbR2uFKEls). No video artwork is bundled. Rendering uses [Three.js](https://threejs.org/) and its GLTFLoader; the production build includes [its license notice](public/THIRD-PARTY-NOTICES.txt). No project license file is currently provided, so this README does not grant redistribution rights for the project or model.
